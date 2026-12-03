@@ -6,10 +6,10 @@ Released 2 December 2026.
 
 `ABI_SNP_Analyzer_v1.1.3.exe`
 
-SHA-256:
+SHA-256 (GitHub Actions release asset; the local Windows build is da8b29fa... and differs only by build environment):
 
 ```text
-da8b29fa2acbdcd8e724c4d5d75df2d950995ad5efa99227cb9be69a8b1ffbdc
+a9eb20fd3b03d5933363804b3e2fdf67464c361c453f7e0a1c70aaf14917068f
 ```
 
 Built with CPython 3.11.9, NumPy 2.4.6, pandas 3.0.5, SciPy 1.17.1, Matplotlib 3.11.1, Biopython 1.88, openpyxl 3.1.5 and PyInstaller 6.22.2. The executable is unsigned; Windows may show an unknown-publisher warning.
