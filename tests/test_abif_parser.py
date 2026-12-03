@@ -10,34 +10,40 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _app_loader import load_app
 
 
+def _find_example_ab1():
+    """Return the smallest real .ab1 shipped under ``examples/`` (recursive)."""
+    example_dir = os.path.join(os.path.dirname(__file__), "..", "examples")
+    candidates = []
+    for root, _dirs, files in os.walk(example_dir):
+        for name in files:
+            if name.lower().endswith(".ab1"):
+                candidates.append(os.path.join(root, name))
+    if not candidates:
+        return None
+    return min(candidates, key=os.path.getsize)
+
 
 class TestAbifParser(unittest.TestCase):
     """Verify ABIF binary parsing correctness."""
 
-    @unittest.skipIf(
-        not os.path.isdir(os.path.join(os.path.dirname(__file__), "..", "example")),
-        "Example directory not found",
-    )
     def test_parse_example_ab1(self):
-        """Parse the first available .ab1 file and check basic structure."""
-        example_dir = os.path.join(os.path.dirname(__file__), "..", "example")
-        ab1_files = [
-            f for f in os.listdir(example_dir)
-            if f.lower().endswith(".ab1")
-        ]
-        if not ab1_files:
-            self.skipTest("No .ab1 files in example/")
-        # Use the smallest available file
-        ab1_path = os.path.join(example_dir, sorted(ab1_files)[0])
+        """Parse a real .ab1 file and check the recovered call arrays."""
+        ab1_path = _find_example_ab1()
+        if ab1_path is None:
+            self.skipTest("No .ab1 files under examples/")
 
         AbifParser = load_app().AbifParser
         parser = AbifParser()
         trace = parser.read_abi(ab1_path)
 
         self.assertIsNotNone(trace, "read_abi should return a Trace")
-        self.assertIsNotNone(trace.base_calls, "Base calls should not be None")
-        self.assertGreater(len(trace.base_calls), 0,
+        self.assertGreater(len(trace.basecalls1), 0,
                            "Should have at least one base call")
+        self.assertEqual(len(trace.basecalls1), len(trace.basecallpos))
+        self.assertEqual(len(trace.basecalls1), len(trace.qual))
+        self.assertEqual(sorted(trace.channel_order), sorted("ACGT"))
+        for base in "ACGT":
+            self.assertGreater(trace.traceACGT[base].size, 0)
 
     def test_invalid_files_are_rejected(self):
         """Empty and truncated files must be rejected gracefully (no Trace)."""
@@ -50,6 +56,7 @@ class TestAbifParser(unittest.TestCase):
         try:
             self.assertIsNone(parser.read_abi(tmp),
                               "an empty file must not yield a Trace")
+            self.assertEqual(parser.last_qc["status"], "rejected")
         finally:
             os.remove(tmp)
 
@@ -59,6 +66,7 @@ class TestAbifParser(unittest.TestCase):
         try:
             self.assertIsNone(parser.read_abi(tmp),
                               "a truncated file must not yield a Trace")
+            self.assertEqual(parser.last_qc["status"], "rejected")
         finally:
             os.remove(tmp)
 

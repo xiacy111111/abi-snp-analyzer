@@ -60,6 +60,7 @@ __all__ = [
     "write_structure",
     "write_vcf",
     "vcf_locus_metadata_from_mapping",
+    "vcf_reference_bases_from_consensus",
     "FORMAT_LABELS",
 ]
 
@@ -188,42 +189,110 @@ def _dedup(names: Sequence[str]) -> List[str]:
     return out
 
 
+#: One-character IUPAC ambiguity codes that unambiguously denote exactly two
+#: bases (a diploid heterozygote).  Three- and four-base codes (V/H/D/B/N) are
+#: *not* diploid genotypes and are rejected at import time.
+_DIPLOID_IUPAC = {
+    "R": "AG", "Y": "CT", "S": "CG", "W": "AT", "K": "GT", "M": "AC",
+}
+
+#: Every single-letter IUPAC code understood by the importer (for validation).
+_IUPAC_LETTERS = set("ACGT") | set(_DIPLOID_IUPAC) | {"V", "H", "D", "B", "N"}
+
+#: Explicit "this allele is not called" markers accepted per format.
+_MISSING_TOKENS = {"?", "-", ".", "0", "--", "00", "NA", "N/A", "NAN", "NONE"}
+
+
 def _make_call(allele1: Optional[str], allele2: Optional[str]) -> str:
-    """Build the internal diploid call string (``"AT"``, ``"AA"``...)."""
+    """Build the internal diploid call string (``"AT"``, ``"AA"``...).
+
+    A half-missing genotype (one allele called, one missing) is encoded with an
+    explicit ``-`` for the missing side (``"A-"`` / ``"-A"``) and must **never**
+    be duplicated into a homozygous ``"AA"`` call — that was the v1.1.2 bug
+    where ``A/None`` silently became a homozygote.
+    """
     if not allele1 and not allele2:
         return MISSING_CALL
     if allele1 and allele2:
         return f"{allele1}{allele2}"
-    single = allele1 or allele2
-    return f"{single}{single}"
+    if allele1:
+        return f"{allele1}-"
+    return f"-{allele2}"
+
+
+def _parse_code_token(token: str) -> int:
+    """Parse an allele *code* token, refusing floats/NaN/inf and whitespace."""
+    text = str(token)
+    if text != text.strip() or not text:
+        raise SnpFormatError(f"invalid allele code {token!r} (whitespace)")
+    lowered = text.lower()
+    if lowered in ("nan", "+nan", "-nan", "inf", "+inf", "-inf", "infinity"):
+        raise SnpFormatError(f"invalid allele code {token!r} (not a finite integer)")
+    if not re.fullmatch(r"[+-]?\d+", text):
+        raise SnpFormatError(
+            f"invalid allele code {token!r}: integer codes only, no decimals")
+    return int(text)
 
 
 def _decode_allele(token: str, code_to_base: Dict[int, str],
                    missing_tokens: Sequence[str] = ()) -> Optional[str]:
-    """Translate a single allele token into a base letter (or ``None``)."""
-    token = str(token).strip()
-    if not token or token in missing_tokens:
+    """Translate a single allele token into a base letter (or ``None``).
+
+    Only strict, single characters are accepted: ``A/C/G/T``, a diploid IUPAC
+    ambiguity letter (expanded by the caller), or one of the explicit missing
+    markers for the format.  Numeric codes must resolve through an *explicit*
+    mapping; unknown codes raise :class:`SnpFormatError` instead of being
+    silently converted to missing data.
+    """
+    text = str(token)
+    stripped = text.strip().upper()
+    if stripped in _MISSING_TOKENS or stripped in {m.upper() for m in missing_tokens}:
         return None
-    if token.upper() in ("A", "C", "G", "T"):
-        return token.upper()
-    try:
-        code = int(float(token))
-    except (TypeError, ValueError):
-        return None
+    if stripped in ("A", "C", "G", "T"):
+        return stripped
+    if stripped in _IUPAC_LETTERS:
+        # A multi-base ambiguity cannot stand for a single allele.
+        raise SnpFormatError(
+            f"ambiguous IUPAC allele {stripped!r} cannot be a single allele")
+    code = _parse_code_token(text)
     if code == 0:
         return None
-    return code_to_base.get(code)
+    base = code_to_base.get(code)
+    if base is None:
+        raise SnpFormatError(
+            f"allele code {code} has no explicit base mapping; supply an "
+            f"allele_code_map (known codes: {sorted(code_to_base)})")
+    return str(base).upper()
 
 
 def _decode_genotype(token: str, width: int, code_to_base: Dict[int, str],
                      missing_tokens: Sequence[str] = ()) -> str:
     """Decode a concatenated diploid genotype such as ``"0102"`` -> ``"AT"``."""
-    raw = str(token).strip()
-    if not raw or raw in missing_tokens or set(raw) <= set(missing_tokens or ""):
+    raw = str(token)
+    if raw != raw.strip():
+        raise SnpFormatError(f"genotype token {raw!r} contains whitespace")
+    if not raw or raw.upper() in _MISSING_TOKENS:
         return MISSING_CALL
+    if set(raw) <= set("0."):
+        return MISSING_CALL
+    upper = raw.upper()
+
+    # A single IUPAC heterozygote letter (one character = one locus).
+    if len(upper) == 1 and width <= 1:
+        if upper in _DIPLOID_IUPAC:
+            pair = _DIPLOID_IUPAC[upper]
+            return _make_call(pair[0], pair[1])
+        if upper in ("A", "C", "G", "T"):
+            # One base only: the second allele is unknown, never a homozygote.
+            return _make_call(upper, None)
+        if upper in _IUPAC_LETTERS:
+            raise SnpFormatError(
+                f"IUPAC genotype {upper!r} is not a diploid two-allele call")
+
     if width <= 1:
         if len(raw) % 2:
-            raise SnpFormatError(f"unexpected genotype token {raw!r}")
+            raise SnpFormatError(f"unexpected genotype token {raw!r} "
+                                 f"(odd number of characters)")
         width = len(raw) // 2
     if len(raw) != 2 * width:
         raise SnpFormatError(
@@ -231,6 +300,57 @@ def _decode_genotype(token: str, width: int, code_to_base: Dict[int, str],
     allele1 = _decode_allele(raw[:width], code_to_base, missing_tokens)
     allele2 = _decode_allele(raw[width:], code_to_base, missing_tokens)
     return _make_call(allele1, allele2)
+
+
+def _normalise_matrix_call(text: str) -> str:
+    """Validate and canonicalise one genotype stored in a matrix cell.
+
+    Accepts ``--``/``00``/``.``/``NA`` (missing), two A/C/G/T letters, a
+    two-letter call containing one explicit ``-`` (half missing) or one diploid
+    IUPAC letter (``R`` -> ``AG``).  Anything else — three bases ``A/C/G``,
+    stray whitespace, decimal or non-integer codes — raises
+    :class:`SnpFormatError` instead of being silently truncated.
+    """
+    raw = str(text)
+    upper = raw.strip().upper()
+    if upper in _MISSING_TOKENS or upper in ("", "NN", "NONE"):
+        return MISSING_CALL
+    if upper != raw.upper():
+        raise SnpFormatError(f"genotype value {raw!r} contains whitespace")
+    if "/" in upper:
+        parts = upper.split("/")
+        if len(parts) != 2:
+            raise SnpFormatError(
+                f"invalid genotype value {raw!r}: a diploid call needs exactly "
+                f"two alleles")
+        decoded = []
+        for part in parts:
+            part = part.strip()
+            if part in _MISSING_TOKENS or part == "":
+                decoded.append(None)
+            elif part in ("A", "C", "G", "T"):
+                decoded.append(part)
+            else:
+                raise SnpFormatError(
+                    f"invalid genotype value {raw!r}: expected A/C/G/T alleles")
+        return _make_call(decoded[0], decoded[1])
+    if len(upper) == 2:
+        first = upper[0] if upper[0] in "ACGT" else None
+        second = upper[1] if upper[1] in "ACGT" else None
+        if first is None and second is None:
+            raise SnpFormatError(f"invalid genotype value {raw!r}")
+        if upper[0] not in "ACGT-" or upper[1] not in "ACGT-":
+            raise SnpFormatError(
+                f"invalid genotype value {raw!r}: expected two A/C/G/T alleles")
+        return _make_call(first, second)
+    if len(upper) == 1:
+        if upper in _DIPLOID_IUPAC:
+            pair = _DIPLOID_IUPAC[upper]
+            return _make_call(pair[0], pair[1])
+        if upper in ("A", "C", "G", "T"):
+            return _make_call(upper, None)
+    raise SnpFormatError(
+        f"invalid genotype value {raw!r}: expected two A/C/G/T alleles")
 
 
 def _infer_width(tokens: Sequence[str], expected_loci: Optional[int] = None) -> int:
@@ -334,11 +454,15 @@ def read_genotype_matrix_xlsx(path: str) -> GenotypeData:
     for locus in loci:
         column = frame[locus]
         for sample, value in zip(samples, column.tolist()):
-            text = "" if value is None else str(value).strip()
-            if text.lower() in ("", "nan", "none", "na", "n/a", "--", "nn"):
+            text = "" if value is None else str(value)
+            if text.strip().lower() in ("", "nan", "none", "na", "n/a"):
                 calls[locus][sample] = MISSING_CALL
             else:
-                calls[locus][sample] = text.upper()
+                try:
+                    calls[locus][sample] = _normalise_matrix_call(text)
+                except SnpFormatError as exc:
+                    raise SnpFormatError(
+                        f"{exc} (sample {sample!r}, locus {locus!r})")
     return _finalise(samples, loci, calls, {}, warnings, "genotype_matrix")
 
 
@@ -618,7 +742,7 @@ def read_genalex(path: str) -> GenotypeData:
     loci: List[str] = []
     position = 2
     while len(loci) < n_loci and position < len(locus_row):
-        name = locus_row[position].strip()
+        name = _csv_unguard(locus_row[position].strip())
         loci.append(name if name else f"Locus_{len(loci) + 1}")
         position += 2
     if len(loci) != n_loci:
@@ -638,8 +762,8 @@ def read_genalex(path: str) -> GenotypeData:
         if len(cells) < 2 + 2 * n_loci:
             raise SnpFormatError(
                 f"GenAlEx row has {len(cells)} fields, expected {2 + 2 * n_loci}")
-        sample_id = cells[0].strip() or f"Ind_{len(samples) + 1:04d}"
-        pop_name = cells[1].strip() or f"Pop{len(populations) + 1}"
+        sample_id = _csv_unguard(cells[0].strip()) or f"Ind_{len(samples) + 1:04d}"
+        pop_name = _csv_unguard(cells[1].strip()) or f"Pop{len(populations) + 1}"
         for locus_index, locus in enumerate(loci):
             allele1 = _decode_allele(cells[2 + 2 * locus_index], code_to_base, ("?", "0"))
             allele2 = _decode_allele(cells[3 + 2 * locus_index], code_to_base, ("?", "0"))
@@ -950,14 +1074,25 @@ def _allele_code(base: Optional[str]) -> int:
 
 
 def _call_alleles(call: str) -> Tuple[Optional[str], Optional[str]]:
+    """Split an internal call into ``(allele1, allele2)`` without duplication.
+
+    A two-character call is positional, so ``"A-"`` yields ``(A, None)`` and is
+    *not* promoted to a homozygous ``(A, A)``.  Legacy one-character calls
+    (still produced by older import paths) are treated as a single known
+    allele with an unknown partner.
+    """
     text = (call or "").strip().upper()
     if text in ("", MISSING_CALL, "NN", "N/A", "NA", "NAN", "0"):
         return (None, None)
+    if len(text) == 2:
+        first = text[0] if text[0] in "ACGT" else None
+        second = text[1] if text[1] in "ACGT" else None
+        return (first, second)
     alleles = [c for c in text if c in "ACGT"]
     if not alleles:
         return (None, None)
     if len(alleles) == 1:
-        return (alleles[0], alleles[0])
+        return (alleles[0], None)
     return (alleles[0], alleles[1])
 
 
@@ -1044,16 +1179,34 @@ def write_genalex(path: str, samples: Sequence[str], loci: Sequence[str],
             row.append(str(_allele_code(allele2)))
         rows.append(row)
 
-    with open(path, "w", encoding="utf-8", newline="") as handle:
+    with open(path, "w", encoding="utf-8-sig", newline="") as handle:
         for row in rows:
             handle.write(",".join(_csv_cell(cell) for cell in row) + "\n")
     return n_ind
 
 
 def _csv_cell(value: str) -> str:
+    """Render one CSV cell, quoting when needed and blocking formula injection.
+
+    Spreadsheet programs execute a cell whose text starts with ``=``, ``+``,
+    ``-`` or ``@`` (and also tab/CR).  Such user-supplied text (sample IDs,
+    population names, locus names, titles) is prefixed with a single quote so
+    LibreOffice/Excel treat it as literal text.  :func:`_csv_unguard` restores
+    the original value on re-import, so the round trip is lossless.
+    """
     text = "" if value is None else str(value)
-    if any(ch in text for ch in (",", '"', "\n")):
+    if text[:1] in ("=", "+", "-", "@") or text[:1] in ("\t", "\r"):
+        text = "'" + text
+    if any(ch in text for ch in (",", '"', "\n", "\r")):
         return '"' + text.replace('"', '""') + '"'
+    return text
+
+
+def _csv_unguard(value: str) -> str:
+    """Undo the ``'`` formula-injection guard added by :func:`_csv_cell`."""
+    text = "" if value is None else str(value)
+    if len(text) >= 2 and text[0] == "'" and text[1] in ("=", "+", "-", "@", "\t", "\r"):
+        return text[1:]
     return text
 
 
@@ -1343,37 +1496,87 @@ def vcf_locus_metadata_from_mapping(loci: Sequence[str],
     return metadata
 
 
+def vcf_reference_bases_from_consensus(loci: Sequence[str],
+                                       consensus_sequence: str) -> Dict[str, str]:
+    """Map ``SNP_<position>`` locus names onto consensus FASTA reference bases.
+
+    The analyser names unmapped SNPs after their 1-based consensus position, so
+    the actual consensus base at that position is the only legitimate REF allele
+    for a locus without a genome mapping (v1.1.3).  Returns ``{locus: base}``
+    containing only loci whose consensus base is a definite A/C/G/T.
+    """
+    sequence = (consensus_sequence or "").strip().upper()
+    bases: Dict[str, str] = {}
+    for locus in loci:
+        name = str(locus).strip()
+        match = re.fullmatch(r"SNP_(\d+)", name)
+        if not match:
+            continue
+        position = int(match.group(1))
+        if 1 <= position <= len(sequence):
+            base = sequence[position - 1]
+            if base in "ACGT":
+                bases[locus] = base
+    return bases
+
+
+def _validate_vcf_name(value: str, what: str) -> str:
+    text = "" if value is None else str(value)
+    if not text.strip():
+        raise SnpFormatError(f"VCF {what} must not be empty")
+    if any(ch in text for ch in ("\t", "\n", "\r", ";", ",")):
+        raise SnpFormatError(
+            f"VCF {what} {text!r} contains a forbidden character (tab/newline/"
+            f"semicolon/comma)")
+    return text
+
+
 def write_vcf(path: str, samples: Sequence[str], loci: Sequence[str],
               calls: Dict[str, Dict[str, str]],
               populations: Optional[Dict[str, List[str]]] = None,
               locus_metadata: Optional[Dict[str, dict]] = None,
               reference_name: Optional[str] = None,
-              source: Optional[str] = None) -> int:
+              source: Optional[str] = None,
+              reference_bases: Optional[Dict[str, str]] = None) -> int:
     """Write SNP genotypes as a VCF 4.2 file (one column per sample).
 
     Coordinates come from ``locus_metadata`` (see
-    :func:`vcf_locus_metadata_from_mapping`); when a locus has no reference
-    mapping, its reference-forward SNP name ``<chrom>:<pos><REF>><ALT>`` is
-    parsed, and as a last resort the record is emitted on the virtual contig
-    ``amplicon`` with POS = consensus position (declared in the header).
+    :func:`vcf_locus_metadata_from_mapping`) or from a reference-forward SNP
+    name ``<chrom>:<pos><REF>><ALT>``.
 
-    Genotypes are encoded ``0/0`` / ``0/1`` / ``1/1`` (unphased, sorted) with
-    ``./.`` for a missing call; multi-allelic loci are written as comma
-    separated ALT alleles with one AF value per ALT.  Each record carries
-    ``NS`` (samples with data) and ``AF`` (alternate allele frequencies) in
-    INFO.  Population structure is not part of the VCF specification and is
-    ignored here.
+    A locus with no genome mapping is placed on the virtual ``amplicon`` contig
+    but its REF allele is taken **only** from ``reference_bases`` (the actual
+    consensus FASTA base, keyed by locus).  The previous behaviour of using the
+    first *observed* allele as REF invented a reference that does not exist and
+    is no longer allowed: unmapped loci without a consensus reference base are
+    skipped and listed in a header note.
+
+    Sample names must be non-empty and free of tabs/newlines/semicolons, and
+    must be unique; POS must be >= 1.  Violations raise
+    :class:`SnpFormatError` rather than producing an invalid VCF.
     """
     import datetime
 
-    ordered = _dedup(samples)
+    ordered = []
+    seen_samples = set()
+    for sample in samples:
+        name = _validate_vcf_name(sample, "sample name")
+        if name in seen_samples:
+            raise SnpFormatError(f"duplicate VCF sample name {name!r}")
+        seen_samples.add(name)
+        ordered.append(name)
+
+    reference_bases = {str(k): str(v).upper()
+                       for k, v in (reference_bases or {}).items()}
     metadata = dict(locus_metadata or {})
     fallback_loci: List[str] = []
+    skipped_loci: List[str] = []
     contigs: List[str] = []
     contig_lengths: Dict[str, int] = {}
     body: List[str] = []
 
     for locus in loci:
+        name = _validate_vcf_name(locus, "locus/ID")
         observed = sorted(
             {allele
              for call in calls.get(locus, {}).values()
@@ -1382,14 +1585,13 @@ def write_vcf(path: str, samples: Sequence[str], loci: Sequence[str],
             key="ACGT".index)
 
         entry = metadata.get(locus)
-        if entry and entry.get("chrom") and entry.get("pos"):
-            chrom = str(entry["chrom"])
+        if entry and entry.get("chrom") and entry.get("pos") is not None:
+            chrom = _validate_vcf_name(entry["chrom"], "CHROM")
             position = int(entry["pos"])
             reference = str(entry.get("ref", "")).upper()
             alternates = [str(a).upper() for a in (entry.get("alts") or [])
                           if str(a).upper() != str(entry.get("ref", "")).upper()]
             complement = bool(entry.get("complement"))
-            name = str(locus)
             if entry.get("length"):
                 contig_lengths.setdefault(chrom, int(entry["length"]))
         else:
@@ -1400,19 +1602,29 @@ def write_vcf(path: str, samples: Sequence[str], loci: Sequence[str],
                 reference = name_match.group("ref")
                 alternates = name_match.group("alts").split(",")
                 complement = False
-                name = str(locus)
             else:
                 if not observed:
+                    continue
+                reference = reference_bases.get(locus, "")
+                if reference not in ("A", "C", "G", "T"):
+                    # No unique mapping and no consensus base: refusing to
+                    # invent a REF allele (v1.1.2 used observed[0] here).
+                    skipped_loci.append(locus)
                     continue
                 chrom = VCF_FALLBACK_CONTIG
                 index_match = _LOCUS_INDEX_RE.search(str(locus).strip())
                 position = (int(index_match.group(1)) if index_match
                             else len(body) + 1)
-                reference = observed[0]
-                alternates = observed[1:]
+                alternates = [allele for allele in observed
+                              if allele != reference]
                 complement = False
-                name = str(locus)
                 fallback_loci.append(locus)
+        if position < 1:
+            raise SnpFormatError(
+                f"VCF locus {locus!r} has invalid POS {position} (must be >= 1)")
+        if reference not in ("A", "C", "G", "T"):
+            raise SnpFormatError(
+                f"VCF locus {locus!r} has invalid REF {reference!r}")
         if chrom not in contigs:
             contigs.append(chrom)
 
@@ -1484,7 +1696,15 @@ def write_vcf(path: str, samples: Sequence[str], loci: Sequence[str],
             '##ABI-SNP_Analyzer_note=Loci without a unique reference-genome '
             'mapping are emitted on the virtual contig "'
             + VCF_FALLBACK_CONTIG + '" with POS = consensus (amplicon) '
-            'coordinate: ' + names + more)
+            'coordinate and REF = consensus base: ' + names + more)
+    if skipped_loci:
+        names = ", ".join(str(locus) for locus in skipped_loci[:20])
+        more = "" if len(skipped_loci) <= 20 else " ... ({} total)".format(
+            len(skipped_loci))
+        lines.append(
+            '##ABI-SNP_Analyzer_skipped_loci=No unique genome mapping and no '
+            'consensus reference base; skipped instead of guessing REF: '
+            + names + more)
     lines.append("\t".join(
         ["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO",
          "FORMAT"] + [str(sample) for sample in ordered]))

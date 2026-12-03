@@ -66,13 +66,13 @@ installable via `pip install -r requirements.txt`:
 | openpyxl | ≥3.1 | MIT | Excel read/write |
 | biopython | ≥1.83 | Biopython License | FASTA/alignment I/O |
 
-The exact versions pinned during development are recorded in `requirements.txt`.
+Minimum supported versions are listed in `requirements.txt`. The exact build environment is recorded in `requirements-build-lock.txt` and `versions.json`.
 
 ---
 
 ## 4. Bundled Third-Party Libraries (in dist/)
 
-The standalone Windows executable (`dist/ABI_SNP_Analyzer_v1.1.2.exe`) is built
+The standalone Windows executable (`dist/ABI_SNP_Analyzer_v1.1.3.exe`) is built
 with PyInstaller and bundles runtime components from:
 
 - **Tcl/Tk** (BSD-style license) — GUI toolkit
@@ -83,4 +83,4 @@ are not modified. Their original license terms are retained in the distribution.
 
 ---
 
-*Last updated: 2026-10-12*
+*Last updated: 2026-12-02*

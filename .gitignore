@@ -1,4 +1,4 @@
-# ABI-SNP Analyzer v1.1.2 — Git ignore rules
+# ABI-SNP Analyzer v1.1.3 — Git ignore rules
 # Python bytecode
 __pycache__/
 *.py[cod]
@@ -49,13 +49,13 @@ pytest-cache-files-*/
 output/
 *.xlsx
 *.csv
-!example/genotype_matrix-2.xlsx
+!examples/genotype_matrix-2.xlsx
 
-# Regenerated analysis outputs inside example/ (only .ab1 inputs are tracked)
-example/**/*.png
-example/**/*.fasta
-example/**/*.aln
-example/**/*.json
+# Regenerated analysis outputs inside examples/ (only .ab1 inputs are tracked)
+examples/**/*.png
+examples/**/*.fasta
+examples/**/*.aln
+examples/**/*.json
 
 # Large reference genomes / external tool binaries
 genome/

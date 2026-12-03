@@ -1,17 +1,27 @@
-"""
-Chromatogram processing module for ABI-SNP Analyzer.
+# -*- coding: utf-8 -*-
+"""Chromatogram processing — the single authoritative ABIF/peak-call module.
 
-Classes:
-    Trace           — Raw ABIF trace data container
-    BaseCalls       — Processed base call results
-    AbifParser      — ABIF binary format reader and peak detector
+Classes
+-------
+Trace      : raw ABIF trace container
+BaseCalls  : processed base-call container
+AbifParser : ABIF reader, peak classifier and IUPAC sequence builder
 
-IUPAC utilities:
-    _IUPAC_TO_BASES        — IUPAC code → base set mapping
-    _iupac_code             — Base set → IUPAC code
-    _is_reliable_diploid_iupac — Check if IUPAC code is a reliable diploid
-    _compute_allele_freqs_from_iupac — Decompose IUPAC codes to allele freqs
-    convert_iupac_to_diploid — IUPAC code → diploid genotype string
+IUPAC utilities
+---------------
+``_iupac_code``, ``_IUPAC_TO_BASES``, ``_is_reliable_diploid_iupac``,
+``_compute_allele_freqs_from_iupac``, ``convert_iupac_to_diploid``.
+
+v1.1.3 note
+-----------
+This module is the *only* implementation of the peak-calling rule.  The main
+application imports ``AbifParser``/``Trace``/``BaseCalls`` from here instead of
+carrying a second copy, so the GUI and any head-less test can never drift
+apart.  The rule is the one the published 88-sample analysis used: a position
+is heterozygous when exactly two intensity-sorted peaks have
+``secondary/primary >= signal_ratio``; there is **no** extra absolute-intensity
+override (an earlier duplicate copy in this file clamped dominant peaks below
+150 counts to homozygous, which would silently change calls).
 """
 
 import struct
@@ -20,11 +30,13 @@ from collections import Counter
 
 import numpy as np
 
-
-# ---------- Data Containers ----------
+#: The four trace channels, in ABIF DATA.9..DATA.12 order.
+CHANNEL_BASES = "ACGT"
 
 
 class Trace:
+    """Raw trace data recovered from one ABIF file."""
+
     def __init__(self):
         self.leadingGaps = 0
         self.trailingGaps = 0
@@ -32,12 +44,18 @@ class Trace:
         self.basecalls2 = ""
         self.qual = []
         self.basecallpos = []
+        self.channel_order = ""
         self.traceACGT = {
             'A': np.array([]),
             'C': np.array([]),
             'G': np.array([]),
             'T': np.array([]),
         }
+
+    @property
+    def base_calls(self):
+        """Alias kept for older callers/tests (PBAS.2 sequence)."""
+        return self.basecalls1
 
 
 class BaseCalls:
@@ -51,13 +69,19 @@ class BaseCalls:
         self.heterozygote_info = []
 
 
-# ---------- ABIF Parser ----------
+class AbifQcError(ValueError):
+    """Raised internally when an ABIF file fails a structural QC check."""
 
 
 class AbifParser:
-    def __init__(self):
-        pass
+    """ABIF binary reader and peak detector."""
 
+    def __init__(self):
+        #: Structured QC record for the most recent ``read_abi`` call.  This
+        #: is what the GUI/manifest should persist when a file is rejected.
+        self.last_qc: Dict[str, object] = {}
+
+    # -- low level helpers -------------------------------------------------
     @staticmethod
     def _read_bin_str(buffer: bytes, pos: int, length: int) -> str:
         return buffer[pos:pos+length].decode('ascii', errors='ignore').strip('\x00')
@@ -79,41 +103,64 @@ class AbifParser:
         sequence = sequence.upper()
         return "".join(base if base in "ACGT" else "N" for base in sequence)
 
+    def _fail(self, filename: str, reason: str, **extra) -> None:
+        """Record a structured QC failure and print it once."""
+        self.last_qc.update({
+            "file": filename,
+            "status": "rejected",
+            "reason": reason,
+        })
+        self.last_qc.update(extra)
+        print(f"ABIF QC failure [{reason}]: {filename}")
+
+    # -- reader ------------------------------------------------------------
     def read_abi(self, filename: str) -> Optional[Trace]:
-        """Read an ABIF file with bounds checks and graceful failure."""
+        """Read an ABIF file with bounds checks and structural QC.
+
+        Rejected files return ``None`` and leave a structured record in
+        ``self.last_qc`` describing exactly which check failed.  In particular
+        a missing/invalid ``FWO_`` channel order is never silently replaced by
+        ``GATC``, and a missing/short ``PCON`` quality track is never padded
+        with zeros and treated as normal.
+        """
+        self.last_qc = {"file": filename, "status": "pending", "reason": ""}
         try:
             with open(filename, "rb") as file_handle:
                 buffer = file_handle.read()
 
             if len(buffer) < 30:
-                print(f"Invalid ABIF file (header too short): {filename}")
+                self._fail(filename, "header too short")
                 return None
             if self._read_bin_str(buffer, 0, 4) != "ABIF":
-                print(f"File is not in ABIF format: {filename}")
+                self._fail(filename, "not an ABIF file")
                 return None
 
             entry_size = self._read_bin_i16(buffer, 16)
             entry_count = self._read_bin_i32(buffer, 18)
             directory_offset = self._read_bin_i32(buffer, 26)
             if entry_size < 28 or entry_count < 0 or directory_offset < 0:
-                print(f"Invalid ABIF directory metadata: {filename}")
+                self._fail(filename, "invalid directory metadata")
                 return None
             if entry_count > 1_000_000:
-                print(f"Unreasonable ABIF directory-entry count: {entry_count}")
+                self._fail(filename, "unreasonable directory-entry count",
+                           entry_count=entry_count)
                 return None
             directory_end = directory_offset + entry_count * entry_size
             if directory_offset > len(buffer) or directory_end > len(buffer):
-                print(f"ABIF directory extends beyond end of file: {filename}")
+                self._fail(filename, "directory extends beyond end of file")
                 return None
 
             trace = Trace()
             channel_order = ""
             raw_traces = {9: [], 10: [], 11: [], 12: []}
+            have_ploc = False
+            have_pcon = False
 
             for entry_index in range(entry_count):
                 entry_offset = directory_offset + entry_index * entry_size
                 if entry_offset < 0 or entry_offset + 28 > len(buffer):
-                    print(f"Truncated ABIF directory entry {entry_index}: {filename}")
+                    self._fail(filename,
+                               f"truncated directory entry {entry_index}")
                     return None
 
                 name = self._read_bin_str(buffer, entry_offset, 4)
@@ -122,16 +169,18 @@ class AbifParser:
                 data_size = self._read_bin_i32(buffer, entry_offset + 16)
                 data_offset = self._read_bin_i32(buffer, entry_offset + 20)
                 if data_size < 0:
-                    print(f"Negative ABIF data size in {name}.{number}")
+                    self._fail(filename, f"negative data size in {name}.{number}")
                     return None
 
                 key = f"{name}.{number}"
                 data_start = data_offset if data_size > 4 else entry_offset + 20
                 data_end = data_start + data_size
                 if data_start < 0 or data_end < data_start or data_end > len(buffer):
-                    print(f"ABIF tag {key} points outside the file")
+                    self._fail(filename, f"tag {key} points outside the file")
                     return None
 
+                # Applied Biosystems writes PCON.2 with element type 2 (char)
+                # even though the payload is a byte array.
                 if name == "PCON":
                     element_type = 1
 
@@ -145,7 +194,7 @@ class AbifParser:
                         channel_order = data_string.upper()
                 elif element_type == 4:
                     if data_size % 2:
-                        print(f"Odd byte count for 16-bit ABIF tag {key}")
+                        self._fail(filename, f"odd byte count for 16-bit tag {key}")
                         return None
                     values = [
                         self._read_bin_i16(buffer, data_start + index * 2)
@@ -153,6 +202,7 @@ class AbifParser:
                     ]
                     if key == "PLOC.2":
                         trace.basecallpos = values
+                        have_ploc = True
                     elif key.startswith("DATA.") and number in raw_traces:
                         raw_traces[number] = values
                 elif element_type == 1 and key == "PCON.2":
@@ -160,54 +210,81 @@ class AbifParser:
                         self._read_bin_ui8(buffer, data_start + index)
                         for index in range(data_size)
                     ]
+                    have_pcon = True
 
+            # --- FWO_ channel order: four distinct bases, never guessed -----
             if len(channel_order) != 4 or set(channel_order) != set("ACGT"):
-                if channel_order:
-                    print(
-                        f"Invalid FWO_ channel order {channel_order!r}; using GATC"
-                    )
-                channel_order = "GATC"
+                self._fail(
+                    filename,
+                    "missing or invalid FWO_ channel order",
+                    fwo=channel_order,
+                    hint="supply a valid FWO_.1 (four distinct A/C/G/T bases)",
+                )
+                return None
+            trace.channel_order = channel_order
 
             for offset, base in enumerate(channel_order):
                 trace.traceACGT[base] = np.asarray(raw_traces[9 + offset])
 
-            if not trace.basecalls1 or not trace.basecallpos:
-                print(f"ABIF file lacks PBAS.2 or PLOC.2 base calls: {filename}")
+            if not trace.basecalls1:
+                self._fail(filename, "missing PBAS.2 base calls")
+                return None
+            if not have_ploc or not trace.basecallpos:
+                self._fail(filename, "missing PLOC.2 base positions")
                 return None
             if any(trace.traceACGT[base].size == 0 for base in "ACGT"):
-                print(f"ABIF file lacks one or more DATA.9-12 trace channels: {filename}")
+                self._fail(filename, "missing one or more DATA.9-12 channels")
                 return None
 
             trace_length = min(trace.traceACGT[base].size for base in "ACGT")
             for base in "ACGT":
                 trace.traceACGT[base] = trace.traceACGT[base][:trace_length]
 
-            base_count = min(len(trace.basecalls1), len(trace.basecallpos))
-            valid_positions = 0
-            for position in trace.basecallpos[:base_count]:
-                if 0 <= position < trace_length:
-                    valid_positions += 1
-                else:
-                    break
-            base_count = min(base_count, valid_positions)
-            if base_count == 0:
-                print(f"ABIF base positions are outside trace bounds: {filename}")
+            # --- PLOC: same length as PBAS, strictly increasing, in range ---
+            if len(trace.basecallpos) != len(trace.basecalls1):
+                self._fail(
+                    filename, "PLOC.2 length differs from PBAS.2",
+                    ploc_count=len(trace.basecallpos),
+                    basecall_count=len(trace.basecalls1))
+                return None
+            positions = list(trace.basecallpos)
+            if any(b <= a for a, b in zip(positions, positions[1:])):
+                self._fail(filename, "PLOC.2 positions are not strictly increasing")
+                return None
+            if positions[0] < 0 or positions[-1] >= trace_length:
+                self._fail(
+                    filename, "PLOC.2 position outside the trace",
+                    first=positions[0], last=positions[-1],
+                    trace_length=trace_length)
                 return None
 
-            trace.basecalls1 = trace.basecalls1[:base_count]
-            trace.basecallpos = trace.basecallpos[:base_count]
-            if len(trace.qual) < base_count:
-                print(
-                    f"ABIF quality scores missing/short; padding {filename} with zeros"
-                )
-                trace.qual = list(trace.qual) + [0] * (base_count - len(trace.qual))
-            else:
-                trace.qual = list(trace.qual[:base_count])
+            # --- PCON: full, usable quality track --------------------------
+            if not have_pcon:
+                self._fail(filename, "missing PCON.2 base-quality track")
+                return None
+            if len(trace.qual) < len(trace.basecalls1):
+                self._fail(
+                    filename, "PCON.2 quality track shorter than PBAS.2",
+                    quality_count=len(trace.qual),
+                    basecall_count=len(trace.basecalls1))
+                return None
+            trace.qual = [int(q) for q in trace.qual[:len(trace.basecalls1)]]
+
+            self.last_qc.update({
+                "status": "ok",
+                "reason": "",
+                "base_count": len(trace.basecalls1),
+                "trace_length": trace_length,
+                "channel_order": channel_order,
+            })
             return trace
         except (OSError, struct.error, IndexError, TypeError, ValueError) as exc:
-            print(f"Failed to parse ABIF file {filename}: {exc}")
+            self._fail(filename, f"parse error: {exc}")
             return None
 
+    # ------------------------------------------------------------------
+    # peak detection
+    # ------------------------------------------------------------------
     def _find_peak(self, signal: np.ndarray, start: float, end: float) -> Tuple[int, int]:
         start_i = max(1, int(np.floor(start)))
         end_i = min(len(signal) - 1, int(np.floor(end)))
@@ -220,17 +297,13 @@ class AbifParser:
 
         for i in range(start_i, end_i):
             if ((signal[i-1] <= signal[i] and signal[i] > signal[i+1]) or
-                (signal[i-1] < signal[i] and signal[i] >= signal[i+1])):
+                    (signal[i-1] < signal[i] and signal[i] >= signal[i+1])):
                 if signal[i] > best_val:
                     best_val = signal[i]
                     best_idx = i
 
-        # Note: we intentionally do NOT fall back to the interval max when
-        # no local maximum is found.  Monotonically changing signals within
-        # an interval are almost always spillover from an adjacent base
-        # (e.g. the tail of the previous base's peak or the rising edge of
-        # the next base's peak).  Counting those edge values as genuine
-        # peaks produces false heterozygous calls.
+        # No fallback to the interval max: a monotonic stretch inside an
+        # interval is spill-over from an adjacent base, not a real peak.
         return best_idx, best_val
 
     @staticmethod
@@ -266,10 +339,10 @@ class AbifParser:
         signal_ratio,
         minimum_base_quality=5,
     ):
-        """Classify one trace position using a shared, intensity-sorted rule."""
+        """Classify one trace position using the authoritative peak rule."""
         quality = trace.qual[base_index] if base_index < len(trace.qual) else 0
         peaks = {}
-        for base in "ACGT":
+        for base in CHANNEL_BASES:
             peak_index, peak_value = self._find_peak(
                 trace.traceACGT[base], interval_start, interval_end
             )
@@ -292,15 +365,15 @@ class AbifParser:
             status = "no_signal"
             valid = []
         else:
-            valid = [item for item in ordered if item[1]["ratio"] >= signal_ratio]
-            # If the dominant peak is extremely weak (< 150 absolute intensity),
-            # treat the position as homozygous regardless of secondary-peak ratios.
-            # Very weak signals are prone to false heterozygous calls because the
-            # true base's peak may be truncated by the interval boundary (leaving
-            # only noise-level secondary peaks inside the interval).
-            if maximum > 0 and maximum < 150:
-                status = "homozygous"
-                valid = valid[:1]
+            # A zero-intensity channel can never be a valid peak, even when
+            # signal_ratio == 0 (ratio >= 0 would otherwise admit all four
+            # channels and turn an empty position into a 3+ peak ambiguity).
+            valid = [
+                item for item in ordered
+                if item[1]["intensity"] > 0 and item[1]["ratio"] >= signal_ratio
+            ]
+            if not valid:
+                status = "no_signal"
             elif len(valid) == 1:
                 status = "homozygous"
             elif len(valid) == 2:
@@ -318,15 +391,12 @@ class AbifParser:
 
     @staticmethod
     def _filter_false_peaks(all_states, false_peak_threshold=0.2, neighbor_count=5):
-        """Filter out false peaks where max signal is too low vs neighbors.
+        """Reclassify noise-only positions as ``false_peak``.
 
-        For each position, compare its maximum peak intensity against the
-        average of the *neighbor_count* positions immediately before and
-        after.  If the ratio falls below *false_peak_threshold*, reclassify
-        the position as ``false_peak`` (no genuine base call).
-
-        This catches noise-only intervals where the trace shows no real
-        signal relative to the surrounding true peaks.
+        Each position's maximum peak intensity is compared with the average of
+        the *neighbor_count* positions immediately before and after.  If the
+        ratio falls below *false_peak_threshold*, the position is reclassified
+        as ``false_peak`` (no genuine base call).
         """
         n = len(all_states)
         for i in range(n):
@@ -334,7 +404,6 @@ class AbifParser:
             if max_intensity <= 0:
                 continue
 
-            # Collect neighbor max intensities (5 before + 5 after)
             neighbors = []
             for j in range(max(0, i - neighbor_count),
                            min(n, i + neighbor_count + 1)):
@@ -345,7 +414,7 @@ class AbifParser:
                     neighbors.append(neighbor_max)
 
             if len(neighbors) < 3:
-                continue  # Not enough neighbours for a reliable comparison
+                continue
 
             avg_neighbor = sum(neighbors) / len(neighbors)
             if avg_neighbor > 0 and max_intensity < avg_neighbor * false_peak_threshold:
@@ -353,6 +422,17 @@ class AbifParser:
                 all_states[i]["valid_peaks"] = []
 
         return all_states
+
+    def _classify_all(self, tr, sigratio, minimum_base_quality):
+        starts, ends = self._base_intervals(tr.basecallpos)
+        states = [
+            self._peak_call_state(tr, index, starts[index], ends[index],
+                                  sigratio, minimum_base_quality)
+            for index in range(len(starts))
+        ]
+        states = self._filter_false_peaks(states, false_peak_threshold=0.2,
+                                          neighbor_count=5)
+        return starts, ends, states
 
     def detect_heterozygotes(
         self,
@@ -367,28 +447,10 @@ class AbifParser:
         if trim_bp < 0 or minimum_base_quality < 0:
             raise ValueError("trim_bp and minimum_base_quality must be non-negative")
 
-        starts, ends = self._base_intervals(tr.basecallpos)
+        starts, ends, all_states = self._classify_all(
+            tr, sigratio, minimum_base_quality)
         total_positions = len(starts)
 
-        # --- Pass 1: compute peak-call state for EVERY position ---
-        all_states = []
-        for index in range(total_positions):
-            state = self._peak_call_state(
-                tr,
-                index,
-                starts[index],
-                ends[index],
-                sigratio,
-                minimum_base_quality,
-            )
-            all_states.append(state)
-
-        # --- Pass 2: filter out false peaks (noise-only positions) ---
-        all_states = self._filter_false_peaks(all_states,
-                                              false_peak_threshold=0.2,
-                                              neighbor_count=5)
-
-        # --- Pass 3: collect detections (skip trim_bp edges) ---
         detections = []
         for index in range(total_positions):
             if index < trim_bp or index >= total_positions - trim_bp:
@@ -424,20 +486,14 @@ class AbifParser:
         return detections
 
     def generate_iupac_sequence(self, tr: Trace, heterozygotes: List[Dict], trim_bp: int = 20) -> str:
-        """
-        Generate IUPAC-coded sequence from basecalls and heterozygote detections.
+        """Generate the IUPAC-coded sequence from base calls and detections.
 
-        [FIX v1.1] For positions with 3+ peaks (qc_status='ambiguous_3plus_peaks'),
-        the base is left as the original basecall (not converted to IUPAC) because
-        the three-peak code (V/H/D/B) is not reliably interpretable as a diploid genotype.
-
-        [FIX v1.2] trim_bp bases at each end are set to 'N' to exclude edge
-        positions from downstream SNP analysis.
+        Three-plus-peak positions become ``N`` (not a reliable diploid
+        genotype) and ``trim_bp`` bases at each end are masked to ``N``.
         """
         sequence = list(tr.basecalls1)
         total_positions = len(sequence)
 
-        # Mask trim_bp edges to N
         for i in range(trim_bp):
             if i < total_positions:
                 sequence[i] = 'N'
@@ -450,11 +506,9 @@ class AbifParser:
             if pos < len(sequence):
                 qc = het.get('qc_status', 'ok')
                 if qc == 'ambiguous_3plus_peaks':
-                    # Three-plus-peak calls are not reliable diploid genotypes.
                     sequence[pos] = 'N'
                     continue
-                iupac_code = het['iupac_code']
-                sequence[pos] = iupac_code
+                sequence[pos] = het['iupac_code']
 
         return ''.join(sequence)
 
@@ -465,35 +519,13 @@ class AbifParser:
         minimum_base_quality: int = 5,
         trim_bp: int = 20,
     ) -> BaseCalls:
-        """Generate primary/secondary calls using the shared peak classifier.
-
-        trim_bp: number of bases at each end to exclude from SNP analysis
-                 (set to 'N' in the output consensus).
-        """
+        """Generate primary/secondary calls using the shared peak classifier."""
         if not 0.0 <= sigratio <= 1.0:
             raise ValueError("sigratio must be between 0 and 1")
-        starts, ends = self._base_intervals(tr.basecallpos)
+        starts, ends, all_states = self._classify_all(
+            tr, sigratio, minimum_base_quality)
         total_positions = len(starts)
 
-        # --- Pass 1: compute peak-call state for EVERY position ---
-        all_states = []
-        for index in range(total_positions):
-            state = self._peak_call_state(
-                tr,
-                index,
-                starts[index],
-                ends[index],
-                sigratio,
-                minimum_base_quality,
-            )
-            all_states.append(state)
-
-        # --- Pass 2: filter out false peaks (noise-only positions) ---
-        all_states = self._filter_false_peaks(all_states,
-                                              false_peak_threshold=0.2,
-                                              neighbor_count=5)
-
-        # --- Pass 3: generate calls ---
         calls = BaseCalls()
         for index in range(total_positions):
             state = all_states[index]
@@ -504,7 +536,6 @@ class AbifParser:
                 else int((starts[index] + ends[index]) / 2)
             )
 
-            # Exclude trim_bp edges and false peaks from analysis
             if (index < trim_bp or index >= total_positions - trim_bp
                     or state["status"] == "false_peak"):
                 calls.primary += "N"
@@ -540,20 +571,20 @@ class AbifParser:
         bc.estQual = [30] * len(bc.primary)
 
 
-# ---------- IUPAC Utilities ----------
+# ---------- IUPAC utilities ----------
+
+_IUPAC_MAP = {
+    frozenset(['A', 'G']): 'R', frozenset(['C', 'T']): 'Y',
+    frozenset(['C', 'G']): 'S', frozenset(['A', 'T']): 'W',
+    frozenset(['G', 'T']): 'K', frozenset(['A', 'C']): 'M',
+    frozenset(['A', 'C', 'G']): 'V', frozenset(['A', 'C', 'T']): 'H',
+    frozenset(['A', 'G', 'T']): 'D', frozenset(['C', 'G', 'T']): 'B',
+    frozenset(['A', 'C', 'G', 'T']): 'N',
+}
 
 
 def _iupac_code(bases: List[str]) -> str:
-    iupac_map = {
-        frozenset(['A', 'G']): 'R', frozenset(['C', 'T']): 'Y',
-        frozenset(['C', 'G']): 'S', frozenset(['A', 'T']): 'W',
-        frozenset(['G', 'T']): 'K', frozenset(['A', 'C']): 'M',
-        frozenset(['A', 'C', 'G']): 'V', frozenset(['A', 'C', 'T']): 'H',
-        frozenset(['A', 'G', 'T']): 'D', frozenset(['C', 'G', 'T']): 'B',
-        frozenset(['A', 'C', 'G', 'T']): 'N'
-    }
-    key = frozenset(bases)
-    return iupac_map.get(key, 'N')
+    return _IUPAC_MAP.get(frozenset(bases), 'N')
 
 
 # IUPAC code to set of bases mapping (for decomposing heterozygous codes)
@@ -568,22 +599,17 @@ _IUPAC_TO_BASES = {
 
 
 def _is_reliable_diploid_iupac(code: str) -> bool:
-    """[FIX v1.1] Check if IUPAC code represents a reliable diploid genotype.
-    Only standard two-allele IUPAC codes (R/Y/S/W/K/M) and single bases are
-    considered reliable for diploid genotype calling.
-    Three-allele codes (V/H/D/B) and N are not reliable diploid genotypes.
-    """
+    """True for single bases and the six two-allele IUPAC codes."""
     return code in {'A', 'C', 'G', 'T', 'R', 'Y', 'S', 'W', 'K', 'M'}
 
 
 def _compute_allele_freqs_from_iupac(bases_list):
-    """Compute per-allele frequencies by decomposing IUPAC codes."""
+    """Per-allele frequencies by decomposing reliable diploid IUPAC codes."""
     counter = Counter()
     total = 0
     for b in bases_list:
         if _is_reliable_diploid_iupac(b):
-            alleles = _IUPAC_TO_BASES.get(b, [])
-            for a in alleles:
+            for a in _IUPAC_TO_BASES.get(b, []):
                 counter[a] += 1
                 total += 1
     if total == 0:
@@ -592,12 +618,10 @@ def _compute_allele_freqs_from_iupac(bases_list):
 
 
 def convert_iupac_to_diploid(iupac_code, allele_freqs=None):
-    """Convert IUPAC code to diploid genotype string."""
+    """Convert an IUPAC code to a diploid genotype string (``--`` if unclear)."""
     diploid_map = {
         'A': 'AA', 'C': 'CC', 'G': 'GG', 'T': 'TT',
         'R': 'AG', 'Y': 'CT', 'S': 'CG', 'W': 'AT',
         'K': 'GT', 'M': 'AC'
     }
-    if iupac_code in diploid_map:
-        return diploid_map[iupac_code]
-    return '--'
+    return diploid_map.get(iupac_code, '--')

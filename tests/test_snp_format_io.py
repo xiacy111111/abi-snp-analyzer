@@ -154,7 +154,7 @@ def test_genalex_layout():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "g.csv")
         snpio.write_genalex(path, SAMPLES, LOCI, CALLS, POPULATIONS)
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8-sig") as handle:
             lines = [ln.rstrip("\n") for ln in handle]
         head = lines[0].split(",")
         assert head[:3] == [str(len(LOCI)), str(len(SAMPLES)), "3"]

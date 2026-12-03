@@ -174,3 +174,55 @@ def test_cli_end_to_end(tmp_path):
                          "--truth", str(truth_path), "--out", str(out)])
     assert exit_code == 0
     assert out.exists()
+
+
+def test_loci_union_over_all_samples():
+    """Loci present only in a later sample must still be scored."""
+    from heterozygote_validation import compare_genotypes
+
+    truth = {
+        "s1": {"L1": ("A", "A")},
+        "s2": {"L1": ("A", "A"), "L2": ("C", "C")},
+    }
+    software = {
+        "s1": {"L1": ("A", "A")},
+        "s2": {"L1": ("A", "A"), "L2": ("C", "C")},
+    }
+    result = compare_genotypes(truth, software)
+    assert result.n_comparable == 3
+    assert result.concordance == 1.0
+
+
+def test_first_sample_empty_does_not_drop_loci():
+    from heterozygote_validation import compare_genotypes
+
+    truth = {"s1": {}, "s2": {"L1": ("A", "G")}}
+    software = {"s1": {}, "s2": {"L1": ("A", "G")}}
+    result = compare_genotypes(truth, software)
+    assert result.n_comparable == 1
+    assert result.concordance == 1.0
+
+
+def test_truth_missing_call_is_not_a_false_positive():
+    """Software calls at truth-undetermined loci must not inflate FP."""
+    from heterozygote_validation import compare_genotypes
+
+    truth = {"s1": {"L1": (None, None)}}
+    software = {"s1": {"L1": ("A", "G")}}
+    result = compare_genotypes(truth, software)
+    assert result.het.fp == 0, "truth no-call must not count as FP"
+    assert result.het.unadjudicated_predictions == 1
+    assert result.het.precision is None      # no adjudicated predictions
+    assert result.confusion["MISSING"]["HET"] == 1
+
+
+def test_non_rectangular_tables_are_aligned_by_locus():
+    from heterozygote_validation import compare_genotypes
+
+    truth = {"s1": {"L1": ("A", "A")}, "s2": {"L2": ("C", "T")}}
+    software = {"s1": {"L2": ("C", "T")}, "s2": {"L1": ("A", "A")}}
+    result = compare_genotypes(truth, software)
+    # No cell is called by both tables on the same locus, so nothing is
+    # comparable; the four offset cells are reported as no-call discordances.
+    assert result.n_comparable == 0
+    assert len(result.discordant) == 4

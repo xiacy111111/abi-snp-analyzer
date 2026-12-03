@@ -201,3 +201,61 @@ def test_report_is_written():
         assert wb.sheetnames == ["Pairwise_LD", "LD_Summary",
                                  "Linkage_Blocks", "Method"]
         assert wb["Pairwise_LD"]["A1"].value == "Locus1"
+
+
+# ---------------------------------------------------------------------------
+# EM haplotype estimation (v1.1.3: standard x0*x3/(x0*x3+x1*x2) posterior)
+# ---------------------------------------------------------------------------
+
+def _em_from_codes(codes_a, codes_b):
+    a = np.asarray(codes_a, dtype=np.int8)
+    b = np.asarray(codes_b, dtype=np.int8)
+    return la._em_haplotype_frequencies(a, b)
+
+
+def test_em_recovers_coupling_haplotypes():
+    # 0 = homo major, 1 = het, 2 = homo minor; all double heterozygotes
+    # phased towards coupling is unidentifiable, so use homozygotes to anchor.
+    codes_a = np.array([0] * 30 + [2] * 30)
+    codes_b = np.array([0] * 30 + [2] * 30)
+    freqs, n = _em_from_codes(codes_a, codes_b)
+    assert n == 60
+    assert freqs[0] > 0.45 and freqs[3] > 0.45      # AB / ab dominate
+    r2, d_prime = la._ld_from_haplotypes(freqs)
+    assert abs(d_prime - 1.0) < 1e-6
+    assert r2 > 0.99
+
+
+def test_em_recovers_repulsion_haplotypes():
+    codes_a = np.array([0] * 30 + [2] * 30)
+    codes_b = np.array([2] * 30 + [0] * 30)
+    freqs, _ = _em_from_codes(codes_a, codes_b)
+    # Repulsion gives x1 and x2; |D'| = 1 even though the sign depends on
+    # which allele is labelled "minor".
+    assert freqs[1] > 0.45 and freqs[2] > 0.45
+    r2, d_prime = la._ld_from_haplotypes(freqs)
+    assert abs(d_prime) == pytest.approx(1.0, abs=1e-6)
+    assert r2 > 0.99
+
+
+def test_em_asymmetric_frequencies_stay_bounded():
+    codes_a = np.array([0] * 40 + [1] * 30 + [2] * 10)
+    codes_b = np.array([0] * 20 + [1] * 50 + [2] * 10)
+    freqs, _ = _em_from_codes(codes_a, codes_b)
+    assert abs(freqs.sum() - 1.0) < 1e-12
+    r2, d_prime = la._ld_from_haplotypes(freqs)
+    assert -1.0 <= d_prime <= 1.0
+    assert 0.0 <= r2 <= 1.0
+
+
+def test_em_all_double_heterozygotes_is_uninformative_but_bounded():
+    codes = np.ones(40, dtype=np.int8)
+    freqs, _ = _em_from_codes(codes, codes)
+    assert abs(freqs.sum() - 1.0) < 1e-12
+    r2, d_prime = la._ld_from_haplotypes(freqs)
+    assert -1.0 <= d_prime <= 1.0
+
+
+def test_em_rejects_zero_frequency_locus():
+    assert _em_from_codes(np.zeros(20), np.zeros(20)) is None
+    assert _em_from_codes(np.full(20, 2), np.zeros(20)) is None

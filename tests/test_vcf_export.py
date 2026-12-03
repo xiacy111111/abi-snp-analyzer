@@ -39,9 +39,9 @@ def test_header_and_genome_named_locus(tmp_path):
         "s1": "CC", "s2": "CT", "s3": "--", "s4": "TT"}}
     lines = _write(tmp_path, ["s1", "s2", "s3", "s4"],
                    ["NC_031982.2:26437556C>T"], calls,
-                   source="ABI-SNP_Analyzer_v1.1.2")
+                   source="ABI-SNP_Analyzer_v1.1.3")
     assert lines[0] == "##fileformat=VCFv4.2"
-    assert "##source=ABI-SNP_Analyzer_v1.1.2" in lines
+    assert "##source=ABI-SNP_Analyzer_v1.1.3" in lines
     assert any(line.startswith("##contig=<ID=NC_031982.2>") for line in lines)
     header = [line for line in lines if line.startswith("#CHROM")][0]
     assert header.split("\t")[:9] == ["#CHROM", "POS", "ID", "REF", "ALT",
@@ -55,8 +55,10 @@ def test_header_and_genome_named_locus(tmp_path):
 
 
 def test_snp_index_fallback_contig(tmp_path):
+    """Without a genome mapping the REF must come from the consensus FASTA."""
     calls = {"SNP_62": {"s1": "CC", "s2": "CT", "s3": "TT"}}
-    lines = _write(tmp_path, ["s1", "s2", "s3"], ["SNP_62"], calls)
+    lines = _write(tmp_path, ["s1", "s2", "s3"], ["SNP_62"], calls,
+                   reference_bases={"SNP_62": "C"})
     assert any(line.startswith("##ABI-SNP_Analyzer_note=") for line in lines)
     record = _records(lines)[0]
     assert record[0] == snpio.VCF_FALLBACK_CONTIG
@@ -64,6 +66,23 @@ def test_snp_index_fallback_contig(tmp_path):
     assert record[3] == "C"
     assert record[4] == "T"
     assert record[9:] == ["0/0", "0/1", "1/1"]
+
+
+def test_unmapped_locus_without_consensus_base_is_skipped(tmp_path):
+    """REF must never be invented from the first observed allele."""
+    calls = {"SNP_62": {"s1": "CC", "s2": "CT", "s3": "TT"}}
+    lines = _write(tmp_path, ["s1", "s2", "s3"], ["SNP_62"], calls)
+    assert _records(lines) == []
+    assert any(line.startswith("##ABI-SNP_Analyzer_skipped_loci=")
+               for line in lines)
+
+
+def test_consensus_reference_must_be_a_real_base(tmp_path):
+    calls = {"SNP_62": {"s1": "CC", "s2": "CT"}}
+    lines = _write(tmp_path, ["s1", "s2"], ["SNP_62"], calls,
+                   reference_bases={"SNP_62": "N"})
+    assert _records(lines) == []
+
 
 
 def test_metadata_mapping_minus_strand_complement(tmp_path):
@@ -99,14 +118,16 @@ def test_metadata_low_confidence_mapping_is_ignored(tmp_path):
     metadata = snpio.vcf_locus_metadata_from_mapping(["SNP_7"], calls, mapping)
     assert metadata == {}
     lines = _write(tmp_path, ["s1", "s2"], ["SNP_7"], calls,
-                   locus_metadata=metadata)
+                   locus_metadata=metadata,
+                   reference_bases={"SNP_7": "A"})
     record = _records(lines)[0]
     assert record[0] == snpio.VCF_FALLBACK_CONTIG
 
 
 def test_multiallelic_locus(tmp_path):
     calls = {"SNP_10": {"s1": "AA", "s2": "AG", "s3": "GG", "s4": "GT"}}
-    lines = _write(tmp_path, ["s1", "s2", "s3", "s4"], ["SNP_10"], calls)
+    lines = _write(tmp_path, ["s1", "s2", "s3", "s4"], ["SNP_10"], calls,
+                   reference_bases={"SNP_10": "A"})
     record = _records(lines)[0]
     assert record[3] == "A"
     assert record[4] == "G,T"

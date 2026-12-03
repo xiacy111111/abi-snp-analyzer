@@ -1,4 +1,4 @@
-# ABI-SNP Analyzer v1.1.2 用户操作手册
+# ABI-SNP Analyzer v1.1.3 用户操作手册
 
 ---
 
@@ -40,7 +40,7 @@ ABI-SNP Analyzer 是一款免费、开源的桌面应用程序，用于从 ABI �
 
 | 项目 | 最低配置 | 推荐配置 |
 |---|---|---|
-| 操作系统 | Windows 7（64位） | Windows 10/11（64位） |
+| 操作系统 | Windows 10/11（64位） | Windows 10/11（64位） |
 | 内存 | 4 GB | 8 GB 及以上 |
 | 硬盘空间 | 500 MB | 1 GB 及以上（不含参考基因组） |
 | 外部工具 | MUSCLE（v3.8.31 或 v5） | BLAST+ 2.17.0+（可选，用于基因组坐标映射） |
@@ -57,18 +57,18 @@ ABI-SNP Analyzer 是一款免费、开源的桌面应用程序，用于从 ABI �
 
 ### 3.1 独立可执行文件（推荐）
 
-1. 从 [GitHub Releases](https://github.com/xiacy111111/abi-snp-analyzer/releases) 下载 `ABI_SNP_Analyzer_v1.1.2.exe`。
+1. 从 [GitHub Releases](https://github.com/xiacy111111/abi-snp-analyzer/releases) 下载 `ABI_SNP_Analyzer_v1.1.3.exe`。
 2. 将 `muscle.exe`（以及可选的 `blastn.exe`）放入与 EXE 相同的文件夹。
-3. 双击 `ABI_SNP_Analyzer_v1.1.2.exe` 启动软件。
+3. 双击 `ABI_SNP_Analyzer_v1.1.3.exe` 启动软件。
 
 ### 3.2 从源代码运行
 
 ```bash
 git clone https://github.com/xiacy111111/abi-snp-analyzer.git
-cd abi-snp-analyzer && git checkout v1.1.2
+cd abi-snp-analyzer && git checkout v1.1.3
 python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-python abi_to_snp_analyzer_v1.1.2.py
+python abi_to_snp_analyzer_v1.1.3.py
 ```
 
 ---
@@ -111,8 +111,8 @@ python abi_to_snp_analyzer_v1.1.2.py
 | **MAF Threshold** | 0.10 | 0–1 | 最小等位基因频率阈值。仅 MAF ≥ 该值的 SNP 位点被保留 |
 | **Min Observed Het** | 0.10 | 0–1 | 最小观测杂合度。低于该值的位点被过滤。设为 0 表示不过滤 |
 | **Signal Ratio** | 0.30 | 0–1 | 杂合信号比率阈值（次级峰/主峰）。值越低越敏感（检测更多杂合位点），越高越特异 |
-| **Consensus Quality** | 0.20 | 0–1 | 一致性序列质量阈值。低于该阈值的位置将被标记为 N |
-| **Min Base Quality** | 5 | 0–100 | Phred 碱基质量阈值。低于该值的碱基不参与基因分型 |
+| **Consensus Min Valid Fraction** | 0.20 | 0–1 | 每个位点有效（非 N）序列的最低比例；低于该比例时该位点记为 N。它不是一致性碱基比例 |
+| **Min Base Quality** | 5 | 0–100 | Phred 碱基质量阈值。低于该值的位点不参与杂合判定；仪器 PBAS 碱基仍可能进入下游矩阵，需人工复核 |
 
 ---
 
@@ -283,7 +283,7 @@ GenAlEx 文件示例（逗号分隔）：
 
 ```
 3,4,2,2,2
-"ABI-SNP Analyzer v1.1.2 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
+"ABI-SNP Analyzer v1.1.3 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
 Sample,Pop,SNP01,,SNP02,,SNP03,
 S01,PopA,1,1,1,2,0,0
 S02,PopA,1,2,0,0,1,1
@@ -330,7 +330,7 @@ S04,PopB,1,2,0,0,1,1
 - 一致性序列长度：861 bp
 - 检测到 SNP 位点：10 个
 - 基因型数据：880 个（88 样本 × 10 位点）
-- 基因分型准确率：99.8%（878/880 与人工核实一致）
+- 呼叫率：99.8%（878/880）；已呼叫位点条件一致率：878/878；杂合灵敏度：341/343（99.42%，no-call 计为漏检）
 
 ### 10.5 种群遗传分析
 1. 点击 **Population Manager**，创建两个群体：
@@ -353,7 +353,7 @@ A: 取决于参考基因组大小。尼罗罗非鱼基因组（约 1 GB）参考
 A: 在搭载 BLASTN 参考基因组映射的情况下，约需 37 分钟（i7-10700F, 16 GB RAM 测试结果）。
 
 **Q: 杂合子检测的准确性如何？**
-A: 默认信号比率阈值 0.30 下，与人工核实的一致性约为 99.8%。可通过调整 Signal Ratio 参数改变检测灵敏度。
+A: 默认信号比率阈值 0.30 下，呼叫率为 878/880，已呼叫位点的条件一致率为 878/878，杂合灵敏度为 341/343。可通过调整 Signal Ratio 参数改变检测灵敏度。
 
 **Q: 软件是否支持多倍体物种？**
 A: 当前版本仅支持二倍体物种的基因分型和种群遗传分析。
@@ -377,4 +377,4 @@ A: 每次运行都会生成 `analysis_metadata.json` 文件，记录所有参数
 
 ---
 
-*ABI-SNP Analyzer v1.1.2 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*
+*ABI-SNP Analyzer v1.1.3 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*

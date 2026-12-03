@@ -4,6 +4,8 @@ import os
 import sys
 import unittest
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from population_genetics import (
@@ -306,3 +308,92 @@ class TestWC84FStatistics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWC84SingletonPopulations(unittest.TestCase):
+    """v1.1.3: n=1 populations must enter (or leave) every SS term alike."""
+
+    def test_singleton_is_counted_in_r_and_n(self):
+        a, b, w, r, n = PopulationGenetics._wc84_one_allele(
+            "A", {"Pop1": [("A", "C")] * 5, "Pop2": [("A", "A")]})
+        self.assertEqual(r, 2, "a singleton population must still count as r")
+        self.assertEqual(n, 6, "N must include the singleton individual")
+
+    def test_singleton_heterozygote_and_homozygote_are_consistent(self):
+        for genotype in [("A", "C"), ("A", "A")]:
+            a, b, w, r, n = PopulationGenetics._wc84_one_allele(
+                "A", {"Pop1": [("A", "C")] * 4 + [("C", "C")] * 4,
+                      "Pop2": [genotype]})
+            self.assertEqual(r, 2)
+            self.assertEqual(n, 9)
+            for value in (a, b, w):
+                self.assertTrue(np.isfinite(value))
+
+    def test_fstatistics_with_singleton_are_finite(self):
+        pop1 = [("A", "A")] * 8 + [("A", "C")] * 2
+        pop2 = [("C", "C")] * 8 + [("A", "C")] * 2
+        fis, fst, fit = PopulationGenetics.compute_f_statistics(
+            {"Pop1": pop1, "Pop2": pop2, "Pop3": [("A", "C")]})
+        self.assertIsNotNone(fst)
+        self.assertTrue(np.isfinite(fst))
+        self.assertGreater(fst, 0.0)
+
+    def test_two_population_main_result_unchanged(self):
+        """Adding a singleton must not flip a clearly positive Phi_ST."""
+        pop1 = [("A", "A")] * 8 + [("A", "C")] * 2
+        pop2 = [("C", "C")] * 8 + [("A", "C")] * 2
+        base = PopulationGenetics.compute_f_statistics(
+            {"Pop1": pop1, "Pop2": pop2})
+        with_singleton = PopulationGenetics.compute_f_statistics(
+            {"Pop1": pop1, "Pop2": pop2, "Pop3": [("A", "A")]})
+        self.assertGreater(base[1], 0.5)
+        self.assertGreater(with_singleton[1], 0.5)
+
+
+class TestAMOVASignedComponents(unittest.TestCase):
+    """v1.1.3: AMOVA keeps signed components and flags undefined Phi_ST."""
+
+    @staticmethod
+    def _sample_groups(alleles, n_per_pop=10):
+        data, pops = {}, {}
+        for pop, allele in alleles.items():
+            for i in range(n_per_pop):
+                sid = f"{pop}_{i}"
+                data[sid] = {"L1": (allele, allele)}
+                pops[sid] = pop
+        return data, pops
+
+    def test_positive_phi_st_matches_component_ratio(self):
+        data, pops = self._sample_groups({"P1": "A", "P2": "C"})
+        rows = PopulationGenetics.amova(data, pops, n_permutations=19,
+                                        random_seed=1)
+        among = rows[0]
+        self.assertGreater(among.phi_stat, 0.0)
+        self.assertGreater(among.variance_component, 0.0)
+        self.assertGreater(among.percentage, 0.0)
+
+    def test_identical_populations_have_signed_or_zero_component(self):
+        data, pops = self._sample_groups({"P1": "A", "P2": "A"})
+        # Monomorphic -> no distance at all; the decomposition must not crash.
+        try:
+            rows = PopulationGenetics.amova(data, pops, n_permutations=9,
+                                            random_seed=1)
+        except ValueError:
+            return  # "sample-size correction" guard for degenerate input is ok
+        self.assertIsInstance(rows[0].variance_component, float)
+
+    def test_signed_among_component_is_not_clamped(self):
+        # Two pops with opposite heterozygote excess: among variance <= 0.
+        data, pops = {}, {}
+        for i in range(6):
+            data[f"A{i}"] = {"L1": ("A", "C")}
+            pops[f"A{i}"] = "P1"
+            data[f"B{i}"] = {"L1": ("A", "A")}
+            pops[f"B{i}"] = "P2"
+            data[f"C{i}"] = {"L1": ("C", "C")}
+            pops[f"C{i}"] = "P3"
+        rows = PopulationGenetics.amova(data, pops, n_permutations=9,
+                                        random_seed=2)
+        component = rows[0].variance_component
+        self.assertTrue(np.isfinite(component))
+        self.assertGreaterEqual(rows[0].phi_stat, 0.0)

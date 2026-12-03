@@ -1,4 +1,4 @@
-# ABI-SNP Analyzer v1.1.2 — User Manual
+# ABI-SNP Analyzer v1.1.3 — User Manual
 
 ---
 
@@ -46,7 +46,7 @@ reference genome anchoring via BLASTN, and built-in population genetic analysis
 
 | Item | Minimum | Recommended |
 |---|---|---|
-| OS | Windows 7 (64-bit) | Windows 10/11 (64-bit) |
+| OS | Windows 10/11 (64-bit) | Windows 10/11 (64-bit) |
 | RAM | 4 GB | 8 GB or more |
 | Disk | 500 MB | 1 GB+ (excluding reference genomes) |
 | External tools | MUSCLE (v3.8.31 or v5) | BLAST+ 2.17.0+ (optional, for genome coordinate mapping) |
@@ -64,19 +64,19 @@ reference genome anchoring via BLASTN, and built-in population genetic analysis
 
 ### 3.1 Standalone Executable (Recommended)
 
-1. Download `ABI_SNP_Analyzer_v1.1.2.exe` from
+1. Download `ABI_SNP_Analyzer_v1.1.3.exe` from
    [GitHub Releases](https://github.com/xiacy111111/abi-snp-analyzer/releases).
 2. Place `muscle.exe` (and optionally `blastn.exe`) in the same folder.
-3. Double-click `ABI_SNP_Analyzer_v1.1.2.exe` to launch.
+3. Double-click `ABI_SNP_Analyzer_v1.1.3.exe` to launch.
 
 ### 3.2 Run from Source
 
 ```bash
 git clone https://github.com/xiacy111111/abi-snp-analyzer.git
-cd abi-snp-analyzer && git checkout v1.1.2
+cd abi-snp-analyzer && git checkout v1.1.3
 python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-python abi_to_snp_analyzer_v1.1.2.py
+python abi_to_snp_analyzer_v1.1.3.py
 ```
 
 ---
@@ -120,8 +120,8 @@ The interface is organized into four functional zones:
 | **MAF Threshold** | 0.10 | 0–1 | Minimum minor allele frequency. Only SNPs with MAF >= this value are retained |
 | **Min Observed Het** | 0.10 | 0–1 | Minimum observed heterozygosity per locus. Set to 0 to disable filtering |
 | **Signal Ratio** | 0.30 | 0–1 | Heterozygote detection threshold (secondary/primary peak). Lower = more sensitive; higher = more specific |
-| **Consensus Quality** | 0.20 | 0–1 | Consensus calling threshold. Positions with consensus proportion below this are set to N |
-| **Min Base Quality** | 5 | 0–100 | Phred quality score threshold. Bases with quality below this are excluded from genotyping |
+| **Consensus Min Valid Fraction** | 0.20 | 0–1 | Minimum fraction of valid (non-N) sequences at a position; below this the position is set to N. It is not a dominant-base proportion |
+| **Min Base Quality** | 5 | 0–100 | Phred threshold for heterozygote detection. Lower-quality positions are not masked, and their instrument PBAS base may still enter the matrix; review such calls manually |
 
 ---
 
@@ -337,7 +337,7 @@ GenAlEx example (comma-delimited):
 
 ```
 3,4,2,2,2
-"ABI-SNP Analyzer v1.1.2 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
+"ABI-SNP Analyzer v1.1.3 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
 Sample,Pop,SNP01,,SNP02,,SNP03,
 S01,PopA,1,1,1,2,0,0
 S02,PopA,1,2,0,0,1,1
@@ -385,7 +385,7 @@ region validation study in Red tilapia (*Oreochromis* spp.).
 - Consensus sequence length: 861 bp
 - SNPs detected: 10
 - Genotype data points: 880 (88 samples × 10 loci)
-- Genotyping accuracy: 99.8% (878/880 concordant with manual curation)
+- Call rate: 99.8% (878/880); conditional concordance among called genotypes: 878/878; heterozygote sensitivity: 341/343 (99.42%, no-calls counted as missed)
 
 ### 10.5 Population Genetic Analysis
 1. Click **Population Manager**, create two populations:
@@ -412,7 +412,7 @@ A: Approximately 37 minutes with BLASTN genome mapping enabled
 
 **Q: How accurate is heterozygote detection?**
 A: At the default signal ratio threshold of 0.30, concordance with manual
-curation is approximately 99.8%. Adjust the Signal Ratio parameter to change
+the call rate is 878/880 and conditional concordance among called genotypes is 878/878 (heterozygote sensitivity 341/343). Adjust the Signal Ratio parameter to change
 detection sensitivity.
 
 **Q: Does the software support polyploid species?**
@@ -440,4 +440,4 @@ parameters and dependency versions for reproducibility.
 
 ---
 
-*ABI-SNP Analyzer v1.1.2 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*
+*ABI-SNP Analyzer v1.1.3 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*

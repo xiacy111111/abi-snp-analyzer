@@ -1,7 +1,7 @@
-# ABI-SNP Analyzer v1.1.2
+# ABI-SNP Analyzer v1.1.3
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2064--bit-lightgrey.svg)](#system-requirements)
 
 **ABI-SNP Analyzer** is a free, open-source desktop application that automates
@@ -140,7 +140,7 @@ ABI-SNP Analyzer follows a three-layer architecture:
 
 | Module | Responsibility |
 |---|---|
-| `abi_to_snp_analyzer_v1.1.2.py` | GUI, ABIF parser, pipeline orchestration |
+| `abi_to_snp_analyzer_v1.1.3.py` | GUI, ABIF parser, pipeline orchestration |
 | `population_genetics.py` | Statistical calculations and export formatting |
 | `chromatogram.py` | Chromatogram processing and visualization helpers |
 | `snp_format_io.py` | Genotype import/export in 8 formats with round-trip fidelity |
@@ -154,10 +154,10 @@ Biopython, openpyxl, Pillow. External tools: MUSCLE v3.8.31, BLAST+ 2.17.0+.
 
 | Requirement | Minimum | Recommended |
 |---|---|---|
-| Operating system | Windows 7–11, 64-bit | Windows 10/11, 64-bit |
+| Operating system | Windows 10/11, 64-bit | Windows 10/11, 64-bit |
 | RAM | 4 GB | 8 GB+ |
 | Disk space | 500 MB | 1 GB+ (excluding reference genomes) |
-| Python | Not required (standalone .exe) | 3.8+ for running from source |
+| Python | Not required (standalone .exe) | 3.11+ for running from source |
 
 **External dependencies (must be installed separately):**
 - [MUSCLE v3.8.31](https://www.drive5.com/muscle/) — multiple sequence alignment
@@ -167,24 +167,24 @@ Biopython, openpyxl, Pillow. External tools: MUSCLE v3.8.31, BLAST+ 2.17.0+.
 
 ### Standalone Executable
 
-1. Download the latest `ABI_SNP_Analyzer_v1.1.2.exe` from
+1. Download the latest `ABI_SNP_Analyzer_v1.1.3.exe` from
    [Releases](https://github.com/xiacy111111/abi-snp-analyzer/releases).
 2. Place `muscle.exe` (and optionally `blastn.exe`) in the same directory
    as the executable, or ensure they are on the system PATH.
-3. Double-click `ABI_SNP_Analyzer_v1.1.2.exe` to launch.
+3. Double-click `ABI_SNP_Analyzer_v1.1.3.exe` to launch.
 
 ### From Source
 
 ```bash
 git clone https://github.com/xiacy111111/abi-snp-analyzer.git
-cd abi-snp-analyzer && git checkout v1.1.2
+cd abi-snp-analyzer && git checkout v1.1.3
 python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-python abi_to_snp_analyzer_v1.1.2.py
+python abi_to_snp_analyzer_v1.1.3.py
 ```
 
-> The development/tested environment: Python 3.13, NumPy 2.5.4, pandas 2.3.3,
-> SciPy 1.18.1, Matplotlib 3.11.2, Biopython 1.88, openpyxl 3.1.5.
+> The tested build environment: Python 3.11.9, NumPy 2.4.6, pandas 3.0.5,
+> SciPy 1.17.1, Matplotlib 3.11.1, Biopython 1.88, openpyxl 3.1.5, PyInstaller 6.22.2.
 
 ## Quick Start
 
@@ -209,10 +209,10 @@ To resume a previous session, click **Load Existing Data** and select
 | Parameter | Default | Range | Description |
 |---|---|---|---|
 | Sequence Similarity | 0.90 | 0–1 | Minimum average pairwise identity; excludes divergent sequences |
-| MAF Threshold | 0.05 | 0–1 | Minimum minor allele frequency for SNP inclusion |
+| MAF Threshold | 0.10 | 0–1 | Minimum minor allele frequency for SNP inclusion |
 | Min Observed Heterozygosity | 0.10 | 0–1 | Minimum observed heterozygosity per locus |
 | Signal Ratio | 0.30 | 0–1 | Heterozygote detection threshold; lower = more sensitive |
-| Consensus Quality | 0.20 | 0–1 | Bases below this consensus proportion are called as N |
+| Consensus Min Valid Fraction | 0.20 | 0–1 | Minimum fraction of valid (non-N) sequences at a position; below this the position is set to N |
 | Min Base Quality | 5 | 0–100 | Phred quality score threshold for base inclusion in genotyping |
 
 ## Input and Output
@@ -251,7 +251,7 @@ Genotype encoding: `AA`, `AG`, `--` (missing). SNP identifiers:
 | F-statistics | Fis, Fst, Fit with 999-permutation test (WC84) [19] |
 | Null allele frequency | Brookfield estimator [20] |
 | AMOVA | Pairwise-difference variance components, Phi-statistic, p-value [21] |
-| Genotype frequency test | Chi-square test with Bonferroni correction [22] |
+| Genotype frequency test | Chi-square test with Bonferroni correction; Benjamini–Hochberg FDR [22] |
 | Visualization | Interactive genotype frequency bar charts (300 DPI) |
 
 ## Export Formats
@@ -278,19 +278,20 @@ min base quality = 5. The *O. niloticus* reference genome (~1 Gb) was used
 for BLASTN mapping.
 
 **Results:** The software completed SNP genotyping in 8 min 01 s, generating
-an 861-bp consensus sequence with 10 detected SNP loci (880 genotype data
-points). Genotype accuracy was **99.8%** (878/880 concordant calls) compared
-with manually verified genotypes.
+an 861-bp consensus sequence with 10 detected SNP loci (880 genotype cells).
+The call rate was **99.8%** (878/880); all **878/878** called genotypes matched
+the curated reference, and heterozygote sensitivity was **341/343 (99.42%)**
+when no-calls were counted as missed.
 
 **Population analysis:** After LD-based pruning to six representative SNPs,
 the salt-tolerant group (Pop1) showed mean Ho = 0.365 ± 0.137, He = 0.345 ± 0.128
-and PIC = 0.278 ± 0.082, while the salt-sensitive group (Pop2) showed mean
-Ho = 0.455 ± 0.134, He = 0.390 ± 0.097 and PIC = 0.318 ± 0.080. AMOVA attributed
-4.63% of the total genetic variation to between-population differences
-(Phi = 0.0463, p = 0.0100), closely comparable to independent Arlequin
-validation using the pairwise-difference distance (FST = 0.0390, p = 0.0059).
-Genotype-frequency chi-square tests confirmed significant differentiation at
-SNP_400 (p = 0.0030).
+and PIC = 0.276 ± 0.092, while the salt-sensitive group (Pop2) showed mean
+Ho = 0.455 ± 0.134, He = 0.399 ± 0.097 and PIC = 0.313 ± 0.060. AMOVA attributed
+3.90% of the total genetic variation to between-population differences
+(Phi_ST = 0.0390, p = 0.006), compared with an Arlequin 3.5 estimate of
+F_ST = 0.0402 (p = 0.00782) under a different hierarchical model.
+Genotype-frequency testing identified differentiation at SNP_400
+(raw p = 5.17 × 10⁻⁴; Bonferroni p = 0.0031 across six loci).
 
 ## Performance
 
@@ -300,9 +301,10 @@ Benchmarks on Windows 11 (Intel i7-10700F, 16 GB RAM) with the
 | Samples | Genotype detection | Population genetics | Total |
 |---|---:|---:|---:|
 | 10 | 2 min 28 s | 2 s | 2 min 30 s |
-| 50 | 4 min 33 s | 16 s | 4 min 49 s |
-| 100 | 9 min 0 s | 21 s | 9 min 21 s |
-| 200 | 17 min 57 s | 1 min 10 s | 19 min 7 s |
+| 50 | 4 min 33 s | 2 s | 4 min 35 s |
+| 88 | 8 min 01 s | 4 s | 8 min 05 s |
+| 100 | 9 min 08 s | 5 s | 9 min 13 s |
+| 200 | 18 min 25 s | 18 s | 18 min 43 s |
 | 400 | 35 min 59 s | 1 min 13 s | 37 min 12 s |
 
 Per-sample genotype detection time decreased from 14.8 s/sample (10 samples)
@@ -323,24 +325,28 @@ amortized. Population genetics analysis time grows modestly with sample size.
 
 ```
 abi-snp-analyzer/
-  abi_to_snp_analyzer_v1.1.2.py   # Main application (GUI + pipeline)
+  abi_to_snp_analyzer_v1.1.3.py   # Main application (GUI + pipeline)
   population_genetics.py           # Population genetics statistics module
   chromatogram.py                  # Chromatogram processing helpers
   snp_format_io.py                 # Genotype import/export (8 formats, round-trip)
   linkage_analysis.py              # LD estimation and linkage-block pruning
   heterozygote_validation.py       # Genotype-call validation tool
   requirements.txt                 # Python dependencies
-  readme.md                        # This file
+  README.md                        # This file
   User_Manual_EN.md / .docx        # User manual (English)
   User_Manual_CN.md / .docx        # 用户手册（中文）
-  LICENSE                          # MIT License
+  LICENSE / LICENSE.txt            # MIT License
+  requirements-build-lock.txt      # Exact build environment
+  versions.json                    # Frozen dependency versions
+  licenses/                        # Bundled third-party licence texts
+  validation/README.md             # External cross-check commands
   THIRD_PARTY_NOTICES.md           # Third-party software notices
   CHANGELOG.md                     # Release history
   CITATION.cff                     # Citation metadata (CFF format)
   CONTRIBUTING.md                  # Contribution guidelines
   version_info.txt                 # Windows EXE version metadata
-  ABI_SNP_Analyzer_v1.1.2.spec     # PyInstaller build specification (<100 MB build)
-  tests/                           # Unit tests (pytest)
+  ABI_SNP_Analyzer_v1.1.3.spec     # PyInstaller build specification (<100 MB build)
+  tests/                           # Unit tests (pytest; 182 tests)
     test_*.py
   examples/                        # Example .ab1 input files (rice/ and tilapia/)
   .github/workflows/               # CI configuration
@@ -370,7 +376,7 @@ If you use ABI-SNP Analyzer in your research, please cite:
 > Xia, C., Chu, W., & Ning, P. (2026). ABI-SNP Analyzer: An open-source
 > desktop application for automated SNP genotyping and population genetic
 > analysis from Sanger sequencing chromatograms. *SoftwareX*.
-> [DOI to be inserted upon acceptance]
+> Manuscript under review at *SoftwareX*; a version-specific DOI will be added if assigned.
 
 BibTeX:
 ```bibtex
@@ -381,7 +387,7 @@ BibTeX:
            from Sanger sequencing chromatograms},
   journal = {SoftwareX},
   year = {2026},
-  note = {DOI to be inserted upon acceptance}
+  note = {Manuscript under review at SoftwareX}
 }
 ```
 
@@ -389,12 +395,12 @@ BibTeX:
 
 | | Description | Metadata |
 |---|---|---|
-| C1 | Current code version | v1.1.2 |
+| C1 | Current code version | v1.1.3 |
 | C2 | Permanent link to repository | https://github.com/xiacy111111/abi-snp-analyzer |
 | C3 | Legal code license | MIT License |
 | C4 | Code versioning system | git |
 | C5 | Languages and tools | Python 3, Tkinter, NumPy, Pandas, Matplotlib, Biopython, MUSCLE, BLAST+ |
-| C6 | Requirements and dependencies | Windows 7–11 (64-bit); Python 3.8+; MUSCLE v3.8.31; BLAST+ 2.17.0+ |
+| C6 | Requirements and dependencies | Windows 10/11 (64-bit); Python 3.11+; MUSCLE v3.8.31; BLAST+ 2.17.0+ |
 | C7 | Documentation | https://github.com/xiacy111111/abi-snp-analyzer |
 | C8 | Support email | pbning@xidian.edu.cn |
 

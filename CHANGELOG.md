@@ -2,6 +2,27 @@
 
 All notable changes to ABI-SNP Analyzer will be documented in this file.
 
+## [1.1.3] - 2026-12-02
+
+### Fixed
+- Strict genotype import: half-missing calls no longer become homozygous, illegal multi-allelic strings are rejected instead of truncated, numeric allele codes are not mapped without an explicit scheme, and malformed VCF identifiers are rejected.
+- Output isolation: a run only combines FASTA files produced by that run; duplicate input basenames are rejected; metadata contain only current-run outputs and no internal paths.
+- Similarity filtering now excludes rejected sequences from consensus construction, coordinate mapping and BLAST input.
+- LD D′ EM update corrected to the standard double-heterozygote configuration weight; D′ is constrained to [-1, 1] and covered by reference-value tests. The dosage r² pruning path is unchanged.
+- WC84 groups with n = 1 use one consistent sample set across sums of squares, allele counts and variance components. AMOVA retains signed among-population components.
+- Heterozygote validation uses the union of loci across all samples; truth-missing calls are not counted as precision false positives.
+- ABIF parsing rejects missing/invalid FWO_ and malformed PLOC instead of silently guessing; missing PCON is explicit; zero-intensity channels are not valid peaks; consensus tie-breaking is deterministic.
+- MUSCLE/BLAST path fields are honoured, PATH lookup is supported, temporary alignment files are always removed, and the GUI default-value hints are corrected.
+- Stop now terminates an active MUSCLE/BLAST child process instead of only setting a flag.
+- Frozen-build metadata now records installed package versions; third-party licence texts are included with source and release packages.
+
+### Added
+- Regression tests for malformed genotypes, stale-output isolation, excluded sequences, D′ reference values, WC84 singleton populations, ABIF quality failure, VCF identifiers and frozen-package metadata.
+- `requirements-build-lock.txt` and `licenses/` for reproducible builds and redistribution notices.
+
+### Changed
+- Version and executable metadata updated to v1.1.3. Public documentation and manuscript-compatible statistics are synchronised.
+
 ## [1.1.2] - 2026-11-16
 
 ### Fixed

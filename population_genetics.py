@@ -342,6 +342,7 @@ class PopulationGenetics:
         n_pop = []   # sample sizes per population
         A_pop = []   # total copies of allele_tag per population
         p_pop = []   # frequency of allele_tag per population
+        included = []  # per-population genotype lists that enter every SS term
 
         for genotypes in genotypes_by_pop.values():
             # Binary-encode: count how many copies of allele_tag each diploid has
@@ -352,13 +353,14 @@ class PopulationGenetics:
                 c = (1 if gt[0] == allele_tag else 0) + (1 if gt[1] == allele_tag else 0)
                 counts.append(c)
             ni = len(counts)
-            if ni < 2:
-                continue
+            if ni < 1:
+                continue            # population has no called genotypes at all
             Ai = sum(counts)
             pi = Ai / (2.0 * ni)
             n_pop.append(ni)
             A_pop.append(Ai)
             p_pop.append(pi)
+            included.append(counts)
 
         r = len(n_pop)
         if r == 0:
@@ -372,12 +374,11 @@ class PopulationGenetics:
         p_bar = sum(A_pop) / (2.0 * N)
 
         # --- Within-individual (between-gamete) SS ---
+        # Iterate over exactly the same populations that contribute to N so
+        # that SSW, N and n_C are always computed on one consistent sample.
         SSW = 0.0
-        for genotypes in genotypes_by_pop.values():
-            for gt in genotypes:
-                if len(gt) != 2:
-                    continue
-                c = (1 if gt[0] == allele_tag else 0) + (1 if gt[1] == allele_tag else 0)
+        for counts in included:
+            for c in counts:
                 SSW += c * (2 - c) / 2.0
 
         # --- Total SS ---
@@ -386,11 +387,11 @@ class PopulationGenetics:
 
         if r < 2:
             # Single population: no among-pop component; only b and w
-            SSI = max(0.0, SST - SSW)
+            SSI = SST - SSW
             MSI = SSI / float(N - 1) if N > 1 else 0.0
             MSW = SSW / float(N) if N > 0 else 0.0
-            b_comp = max(0.0, (MSI - MSW) / 2.0)
-            w_comp = max(0.0, MSW)
+            b_comp = (MSI - MSW) / 2.0
+            w_comp = MSW
             return 0.0, b_comp, w_comp, r, N
 
         # --- Multi-population: full ANOVA ---
@@ -401,7 +402,10 @@ class PopulationGenetics:
         # WC84 correction for unequal sample sizes (Eq. 13 in WC84)
         n_C = (N - sum(ni * ni for ni in n_pop) / float(N)) / float(r - 1)
         if n_C <= 0.0:
-            return 0.0, 0.0, 0.0, r, N
+            # n_C can only be zero when every population is a singleton.  The
+            # among-population component is then not defined by WC84; report
+            # zeros for a/b instead of dividing by zero.
+            return 0.0, 0.0, SSW / float(N) if N > 0 else 0.0, r, N
 
         # NOTE (v1.1.2): Weir-Cockerham variance components may legitimately
         # be negative (e.g. b < 0 under heterozygote excess).  ``hierfstat::wc``
@@ -411,8 +415,10 @@ class PopulationGenetics:
         SSI = SST - SSP - SSW   # among individuals within pops (may be < 0)
 
         # Mean squares
-        MSG = SSP / float(r - 1)
-        MSI = SSI / float(N - r)
+        df_between = r - 1
+        df_within_pop = N - r
+        MSG = SSP / float(df_between) if df_between > 0 else 0.0
+        MSI = SSI / float(df_within_pop) if df_within_pop > 0 else 0.0
         MSW = SSW / float(N)
 
         # Variance components (WC84) — untruncated, matching hierfstat::wc
@@ -449,8 +455,11 @@ class PopulationGenetics:
 
         Notes
         -----
-        Negative variance-component estimates (possible in small samples) are
-        clamped to zero.  F-statistics are clipped to [0, 1].
+        Variance components are kept signed (as in ``hierfstat::wc``); the
+        final ratios F_IS / F_ST / F_IT may therefore be negative when the
+        data show heterozygote excess or no differentiation.  Populations with
+        a single called individual are included consistently in every SS term,
+        N and the n_C correction (v1.1.3).
 
         Returns
         -------
@@ -891,10 +900,18 @@ class PopulationGenetics:
             raise ValueError("AMOVA sample-size correction is not positive")
 
         var_within = ms_within
-        var_among = max(0.0, (ms_among - ms_within) / n_correction)
+        # Keep the *signed* among-population component.  v1.1.2 applied an
+        # unconditional max(0, ...) here, which silently turned negative
+        # components (possible with very weak structure) into zero and hid the
+        # fact that the decomposition is degenerate.
+        var_among = (ms_among - ms_within) / n_correction
         var_total = var_among + var_within
 
-        if abs(var_total) <= 1e-15:
+        # Policy: a negative or zero total variance means Phi_ST is not defined
+        # for this dataset.  We report 0.0 (never a fabricated value) and flag
+        # it explicitly so callers/reports can mark the row as undefined.
+        variance_defined = var_total > 0.0
+        if not variance_defined:
             fst = 0.0
             pct_among = 0.0
             pct_within = 100.0
@@ -918,6 +935,8 @@ class PopulationGenetics:
             "percentage_within": pct_within,
             "percentage_among": pct_among,
             "fst": fst,
+            "variance_component_defined": variance_defined,
+            "negative_variance_among": var_among < 0.0,
             "n_haplotypes": n_hap,
         }
 

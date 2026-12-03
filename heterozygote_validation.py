@@ -122,6 +122,7 @@ class ClassMetrics:
     fn: int = 0
     truth_total: int = 0
     predicted_total: int = 0
+    unadjudicated_predictions: int = 0
 
     @property
     def sensitivity(self) -> Optional[float]:
@@ -180,8 +181,14 @@ def compare_genotypes(truth: Dict[str, Dict[str, Tuple]],
       * ``truth no-call``             software called, truth missing
     """
     samples = sorted(set(truth) | set(software))
-    loci = sorted(set(next(iter(truth.values()), {})) |
-                  set(next(iter(software.values()), {})))
+    # Union of loci over *every* sample, not just the first one: non-rectangular
+    # tables (and an empty first sample) must not drop loci from the comparison.
+    loci = sorted({
+        locus
+        for table in (truth, software)
+        for calls in table.values()
+        for locus in calls
+    })
 
     confusion = {truth_cls: {sw_cls: 0 for sw_cls in (HOM, HET, MISS)}
                  for truth_cls in (HOM, HET, MISS)}
@@ -238,15 +245,20 @@ def compare_genotypes(truth: Dict[str, Dict[str, Tuple]],
                 "Category": category,
             })
 
-    # class tallies come from the confusion matrix (single source of truth):
-    #   TP = diagonal, FN = truth-total - TP, FP = predicted-total - TP
+    # Class tallies come from the confusion matrix (single source of truth):
+    #   TP = diagonal, FN = truth-total - TP, FP = judged-predicted - TP
+    # A software call where the truth table has *no determination* (truth MISS)
+    # is recorded in the confusion matrix for transparency but must NOT count
+    # as a false positive — precision is defined over calls that were actually
+    # adjudicated in the truth set.
     def _fill(metrics: ClassMetrics, cls: str) -> None:
         metrics.truth_total = sum(confusion[cls].values())
         metrics.predicted_total = sum(confusion[t][cls]
-                                      for t in (HOM, HET, MISS))
+                                      for t in (HOM, HET))
         metrics.tp = confusion[cls][cls]
         metrics.fn = metrics.truth_total - metrics.tp
         metrics.fp = metrics.predicted_total - metrics.tp
+        metrics.unadjudicated_predictions = confusion[MISS][cls]
 
     _fill(het, HET)
     _fill(hom, HOM)

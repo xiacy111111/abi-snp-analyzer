@@ -220,7 +220,19 @@ def _em_haplotype_frequencies(codes_a: np.ndarray, codes_b: np.ndarray
             counts += np.bincount(h1, minlength=4)
             counts += np.bincount(h2, minlength=4)
         if n_double_het:
-            w = (x[0] + x[3]) / max(x[0] + x[3] + x[1] + x[2], 1e-300)
+            # Standard two-locus EM posterior: a double heterozygote is either
+            # in coupling (AB/ab -> haplotypes x0 and x3) or in repulsion
+            # (Ab/aB -> x1 and x2).  The probability of coupling is proportional
+            # to x0*x3 and repulsion to x1*x2, so
+            #   w = x0*x3 / (x0*x3 + x1*x2).
+            # v1.1.2 used (x0+x3)/(sum) which is not the configuration
+            # likelihood and biased D' out of [-1, 1].
+            coupling = x[0] * x[3]
+            repulsion = x[1] * x[2]
+            denominator = coupling + repulsion
+            if denominator <= 0:
+                return None
+            w = coupling / denominator
             counts[0] += n_double_het * w
             counts[3] += n_double_het * w
             counts[1] += n_double_het * (1.0 - w)
@@ -246,6 +258,9 @@ def _ld_from_haplotypes(x: np.ndarray) -> Tuple[float, float]:
     else:
         d_max = -min((1 - p_a1) * p_b1, p_a1 * (1 - p_b1))
     d_prime = d / d_max if d_max else None
+    if d_prime is not None:
+        # Guard against floating-point overshoot so D' is always in [-1, 1].
+        d_prime = max(-1.0, min(1.0, d_prime))
     denom = p_a1 * (1 - p_a1) * p_b1 * (1 - p_b1)
     r2 = (d * d) / denom if denom > 0 else None
     return (r2 if r2 is not None else float("nan"),
