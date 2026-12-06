@@ -13,6 +13,10 @@ genotype matrix generation, optional BLASTN-based reference genome anchoring,
 and built-in population genetic analyses.
 
 This repository accompanies a manuscript submitted to *SoftwareX*.
+**The version described in the manuscript is v1.1.2** — see the
+[`v1.1.2` tag](https://github.com/xiacy111111/abi-snp-analyzer/tree/v1.1.2)
+and the [v1.1.2 release](https://github.com/xiacy111111/abi-snp-analyzer/releases/tag/v1.1.2).
+The `main` branch tracks the later v1.1.3 release.
 The source code is released under the MIT License.
 
 ---
@@ -399,10 +403,30 @@ BibTeX:
 | C2 | Permanent link to repository | https://github.com/xiacy111111/abi-snp-analyzer |
 | C3 | Legal code license | MIT License |
 | C4 | Code versioning system | git |
-| C5 | Languages and tools | Python 3, Tkinter, NumPy, Pandas, Matplotlib, Biopython, MUSCLE, BLAST+ |
-| C6 | Requirements and dependencies | Windows 10/11 (64-bit); Python 3.11+; MUSCLE v3.8.31; BLAST+ 2.17.0+ |
-| C7 | Documentation | https://github.com/xiacy111111/abi-snp-analyzer |
-| C8 | Support email | pbning@xidian.edu.cn |
+| C5 | Software code languages, tools and services used | Python 3.13; Tkinter; NumPy 2.5.4; pandas 2.3.3; SciPy 1.18.1; Matplotlib 3.11.2; Biopython 1.88; openpyxl 3.1.5; external MUSCLE v3.8.31; optional external NCBI BLAST+ 2.17.0+ |
+| C6 | Compilation requirements, operating environments and dependencies | 64-bit Windows 10/11; EXE requires no Python installation; source/build uses 64-bit Python 3.13; MUSCLE v3.8.31 required; BLAST+ optional |
+| C7 | Link to developer documentation/manual | https://github.com/xiacy111111/abi-snp-analyzer/blob/main/User_Manual_EN.docx |
+| C8 | Support email for questions | 25061300031@stu.xidian.edu.cn; pbning@xidian.edu.cn |
+
+### Code metadata for the manuscript version (v1.1.2)
+
+The manuscript describes v1.1.2. Its Code Metadata table is identical to the
+one above except for C1, which reads `v1.1.2` in the manuscript:
+
+| | Description | Metadata (v1.1.2) |
+|---|---|---|
+| C1 | Current code version | v1.1.2 |
+| C2 | Permanent link to code/repository used for this code version | https://github.com/xiacy111111/abi-snp-analyzer |
+| C3 | Legal code license | MIT License |
+| C4 | Code versioning system used | git |
+| C5 | Software code languages, tools and services used | Python 3.13; Tkinter; NumPy 2.5.4; pandas 2.3.3; SciPy 1.18.1; Matplotlib 3.11.2; Biopython 1.88; openpyxl 3.1.5; external MUSCLE v3.8.31; optional external NCBI BLAST+ 2.17.0+ |
+| C6 | Compilation requirements, operating environments and dependencies | 64-bit Windows 10/11; EXE requires no Python installation; source/build uses 64-bit Python 3.13; MUSCLE v3.8.31 required; BLAST+ optional |
+| C7 | If available, link to developer documentation/manual | https://github.com/xiacy111111/abi-snp-analyzer/blob/main/User_Manual_EN.docx |
+| C8 | Support email for questions | 25061300031@stu.xidian.edu.cn; pbning@xidian.edu.cn |
+
+A standalone Windows executable is distributed with each release; the v1.1.2
+build is `ABI_SNP_Analyzer_v1.1.2.exe` on the
+[v1.1.2 release](https://github.com/xiacy111111/abi-snp-analyzer/releases/tag/v1.1.2).
 
 ## License
 

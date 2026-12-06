@@ -3,7 +3,12 @@
 ABI-SNP Analyzer relies on two external command-line tools that are **not bundled**
 in this repository. Please download them separately:
 
-## MUSCLE v5 (Multiple Sequence Alignment)
+## MUSCLE v3.8.31 (Multiple Sequence Alignment)
+
+The version specified in the manuscript is **MUSCLE v3.8.31**. MUSCLE v5 is
+also supported: on startup the program runs `muscle -version`, detects the
+installed major version, and selects the matching command syntax automatically
+(`-align/-output` for v5, `-in/-out` for v3).
 
 - **Website:** <https://www.drive5.com/muscle/>
 - **File:** `muscle.exe`
