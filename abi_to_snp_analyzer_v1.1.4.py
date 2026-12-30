@@ -266,7 +266,7 @@ APP_DIR, BUNDLE_DIR = get_runtime_paths()
 base_path = BUNDLE_DIR
 
 # [FIX v1.1] Software version
-SOFTWARE_VERSION = "1.1.3"
+SOFTWARE_VERSION = "1.1.4"
 
 
 # v1.1.3: Trace / BaseCalls / AbifParser and the IUPAC helpers live in
@@ -2442,7 +2442,13 @@ class ABIToSNPApp:
                         minimum_base_quality=minimum_base_quality,
                     )
                     iupac_sequence = parser.generate_iupac_sequence(
-                        trace_data, heterozygotes, trim_bp=20
+                        trace_data, heterozygotes, trim_bp=20,
+                        sigratio=sigratio,
+                        minimum_base_quality=minimum_base_quality,
+                    )
+                    rejected_positions = parser.rejected_positions(
+                        trace_data, sigratio=sigratio,
+                        minimum_base_quality=minimum_base_quality,
                     )
                     fasta_path, _sample_id = save_fasta_file_with_iupac(
                         trace_data, iupac_sequence, abi_file, output_dir,
@@ -2467,6 +2473,16 @@ class ABIToSNPApp:
                         item.get("qc_status") == "ambiguous_3plus_peaks"
                         for item in heterozygotes
                     )
+                    # [FIX v1.1.4] QC-report accounting: rejected states are
+                    # masked to N in the IUPAC consensus (and hence missing in
+                    # the genotype matrix) rather than retained as instrument
+                    # bases.  Record the counts by state for traceability.
+                    record["rejected_position_count"] = len(rejected_positions)
+                    record["rejected_positions_by_status"] = {
+                        status: sum(r["status"] == status for r in rejected_positions)
+                        for status in ("low_quality", "no_signal",
+                                       "false_peak", "ambiguous_3plus_peaks")
+                    }
 
                     # [MEMORY] Release large trace_data arrays immediately
                     del trace_data

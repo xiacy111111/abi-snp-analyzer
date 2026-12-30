@@ -33,6 +33,15 @@ import numpy as np
 #: The four trace channels, in ABIF DATA.9..DATA.12 order.
 CHANNEL_BASES = "ACGT"
 
+#: Peak-call states that are not reliable diploid genotypes.  These must be
+#: emitted as missing (``N`` in the IUPAC consensus, ``--`` in the genotype
+#: matrix) on *both* the ``basecall()`` path and the ``generate_iupac_sequence()``
+#: path, so that a rejected QC position can never leak the instrument base into
+#: the final genotype matrix or downstream population statistics.
+REJECTED_QC_STATUSES = frozenset(
+    {"low_quality", "no_signal", "false_peak", "ambiguous_3plus_peaks"}
+)
+
 
 class Trace:
     """Raw trace data recovered from one ABIF file."""
@@ -485,11 +494,54 @@ class AbifParser:
             )
         return detections
 
-    def generate_iupac_sequence(self, tr: Trace, heterozygotes: List[Dict], trim_bp: int = 20) -> str:
+    def rejected_positions(
+        self,
+        tr: Trace,
+        sigratio: float = 0.3,
+        minimum_base_quality: int = 5,
+    ) -> List[Dict]:
+        """Return every position classified as a rejected QC state.
+
+        Uses the same authoritative classifier as ``basecall()`` and
+        ``detect_heterozygotes()``.  Each entry records the 0-based sample
+        position, its ``status``, the ``quality``, and the instrument base call
+        that must be masked to ``N``.  This is the QC-report counterpart of the
+        mask applied in ``generate_iupac_sequence()``.
+        """
+        starts, ends, all_states = self._classify_all(
+            tr, sigratio, minimum_base_quality)
+        rejected = []
+        for index, state in enumerate(all_states):
+            if state["status"] in REJECTED_QC_STATUSES:
+                rejected.append({
+                    "position": index,
+                    "peak_position": tr.basecallpos[index],
+                    "status": state["status"],
+                    "quality": state["quality"],
+                    "instrument_base": (
+                        tr.basecalls1[index]
+                        if index < len(tr.basecalls1) else ""
+                    ),
+                })
+        return rejected
+
+    def generate_iupac_sequence(
+        self,
+        tr: Trace,
+        heterozygotes: List[Dict],
+        trim_bp: int = 20,
+        sigratio: float = 0.3,
+        minimum_base_quality: int = 5,
+    ) -> str:
         """Generate the IUPAC-coded sequence from base calls and detections.
 
-        Three-plus-peak positions become ``N`` (not a reliable diploid
-        genotype) and ``trim_bp`` bases at each end are masked to ``N``.
+        This is the production path that feeds the alignment and final genotype
+        matrix.  To match ``basecall()`` and enforce a single, consistent QC
+        policy, every position classified as ``low_quality``, ``no_signal``,
+        ``false_peak`` or ``ambiguous_3plus_peaks`` by the authoritative peak
+        classifier is masked to ``N`` (missing), so the instrument base call is
+        never carried into the consensus or decoded as a homozygous genotype.
+        ``trim_bp`` bases at each end are also masked to ``N``.
         """
         sequence = list(tr.basecalls1)
         total_positions = len(sequence)
@@ -500,6 +552,16 @@ class AbifParser:
         for i in range(total_positions - trim_bp, total_positions):
             if i >= 0:
                 sequence[i] = 'N'
+
+        # Enforce the rejected-state mask using the one authoritative classifier
+        # (identical to basecall() and detect_heterozygotes()).  v1.1.2/v1.1.3
+        # masked only trim_bp edges and ambiguous_3plus_peaks, leaving
+        # low_quality/no_signal/false_peak positions as callable instrument
+        # bases in the production matrix.
+        for item in self.rejected_positions(tr, sigratio, minimum_base_quality):
+            pos = item["position"]
+            if pos < len(sequence):
+                sequence[pos] = 'N'
 
         for het in heterozygotes:
             pos = het['position']

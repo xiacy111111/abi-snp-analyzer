@@ -253,11 +253,20 @@ def _ld_from_haplotypes(x: np.ndarray) -> Tuple[float, float]:
     p_a1 = x[2] + x[3]
     p_b1 = x[1] + x[3]
     d = x[0] * x[3] - x[1] * x[2]
+    # Lewontin's D' normalization.  Haplotypes are ordered
+    # (A0B0, A0B1, A1B0, A1B1), so with p_a0 = 1 - p_a1, p_b0 = 1 - p_b1:
+    #   D >= 0 -> Dmax = min(p_a0*p_b1, p_a1*p_b0)   (>= 0)
+    #   D <  0 -> |Dmin| = min(p_a0*p_b0, p_a1*p_b1) (> 0)
+    # In both cases the denominator is positive and the sign of D' follows the
+    # sign of D, so |D'| <= 1 by construction.  v1.1.2/v1.1.3 had the two
+    # branches interchanged (and a spurious sign on the negative branch),
+    # producing |D'|>1 (e.g. 1.5 on the reviewer's 10-individual example) or a
+    # clipped 1.0.
     if d >= 0:
-        d_max = min((1 - p_a1) * (1 - p_b1), p_a1 * p_b1)
+        d_denom = min((1 - p_a1) * p_b1, p_a1 * (1 - p_b1))
     else:
-        d_max = -min((1 - p_a1) * p_b1, p_a1 * (1 - p_b1))
-    d_prime = d / d_max if d_max else None
+        d_denom = min((1 - p_a1) * (1 - p_b1), p_a1 * p_b1)
+    d_prime = d / d_denom if d_denom else None
     if d_prime is not None:
         # Guard against floating-point overshoot so D' is always in [-1, 1].
         d_prime = max(-1.0, min(1.0, d_prime))

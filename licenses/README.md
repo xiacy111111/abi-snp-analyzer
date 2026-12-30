@@ -1,6 +1,6 @@
 # Bundled third-party license files
 
-Generated from the actual build environment on 2026-12-02.
+License texts were copied from the distributions installed in the build environment on 2026-12-02; the versions listed below are those source distributions. The runtime versions of the shipped v1.1.4 executable are recorded in `versions.json`.
 
 | Component | Version | License files copied |
 |---|---:|---:|

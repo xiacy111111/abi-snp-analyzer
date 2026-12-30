@@ -2,6 +2,58 @@
 
 All notable changes to ABI-SNP Analyzer will be documented in this file.
 
+## [1.1.4] - 2026-12-30
+
+### Fixed
+- **LD D′ normalisation (Reviewer 1, Revision 2, Q2).** `_ld_from_haplotypes()` in
+  `linkage_analysis.py` had the two Lewontin D′ denominator branches interchanged
+  and a spurious sign on the negative branch, producing |D′| > 1 (e.g. 1.5 on the
+  reviewer's 10-individual phase-unambiguous example; up to ~20.5 in the
+  distributed example workbook) or a clipped 1.0 in v1.1.3. Both branches now use
+  the correct positive denominators (D >= 0: Dmax = min(p_A0*p_B1, p_A1*p_B0);
+  D < 0: |Dmin| = min(p_A0*p_B0, p_A1*p_B1)), so D′ follows the sign of D and
+  |D′| <= 1 by construction. The v1.1.3 corrected double-heterozygote EM posterior
+  is retained. The example workbook's 90 within-population pairwise estimates are
+  now all <= 1, and the reviewer's 10-individual example returns D′ = 0.375.
+  Pairwise dosage r², permutation p-values, LD-block clustering and
+  representative-SNP selection are unchanged.
+- **Rejected QC states leaking into the genotype matrix (Reviewer 1, Revision 2,
+  Q1).** `generate_iupac_sequence()` in `chromatogram.py` (the production path that
+  feeds alignment and the final genotype matrix) previously masked only `trim_bp`
+  edges and `ambiguous_3plus_peaks`, leaving `low_quality`, `no_signal` and
+  `false_peak` positions as callable instrument bases that could be decoded as
+  homozygotes and pass downstream filters — contradicting `basecall()`, which
+  already emitted `N` for those states. The two paths now share one authoritative
+  classifier (`REJECTED_QC_STATUSES`, `rejected_positions()`): every rejected
+  state is masked to `N` in the IUPAC consensus and therefore absent (missing) in
+  the genotype matrix. The main script passes the same `sigratio` and
+  `minimum_base_quality` to both paths and counts rejected positions by state in
+  the analysis metadata (`rejected_position_count`, `rejected_positions_by_status`).
+
+### Added
+- `tests/test_reviewer_r2_fixes_v114.py`: focused checks for D′ reference values
+  (10-individual example 0.375, perfect coupling/repulsion +/-1, example workbook
+  all <= 1) and for the QC rejected-state policy followed through
+  `generate_iupac_sequence()` -> alignment -> `create_genotype_matrix()` ->
+  `build_population_analysis_inputs()` (reviewer's four-sample AA/AG/GG +
+  rejected-A case: called samples 4 -> 3).
+
+### Verified
+- Full test suite: 191 passing tests (182 prior + 9 new focused checks).
+- End-to-end comparison on the tilapia traces that pass the ABIF structural QC
+  (87 of the 88 distributed traces; `36_15.41892_P1D2.ab1` is rejected in both
+  versions because its PLOC.2 positions are not strictly increasing), at the
+  production thresholds (similarity 0.9, MAF 0.10, min observed heterozygosity
+  0.10, min call rate 0.5): v1.1.4 produces the same 10 SNP columns and identical
+  genotypes across all 870 cells (868 called, 2 missing) relative to v1.1.3, so
+  the archived 880-cell matrix calls and population-genetic summaries are
+  unaffected.
+
+### Changed
+- Version metadata, documentation, test harness and distribution files updated to
+  v1.1.4. Historical `[1.1.3]` and earlier changelog entries and inline provenance
+  comments are preserved.
+
 ## [1.1.3] - 2026-12-02
 
 ### Fixed

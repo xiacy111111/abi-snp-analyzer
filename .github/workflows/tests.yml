@@ -25,14 +25,14 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller==6.22.2
+          pip install -r requirements.txt
 
       - name: Run full test suite
         run: python -m pytest tests -v
 
       - name: Build Windows executable
-        run: python -m PyInstaller --noconfirm --clean ABI_SNP_Analyzer_v1.1.3.spec
+        run: python -m PyInstaller --noconfirm --clean ABI_SNP_Analyzer_v1.1.4.spec
 
       - name: Verify frozen executable
         run: |
-          python -c "from pathlib import Path; p=Path('dist/ABI_SNP_Analyzer_v1.1.3.exe'); assert p.exists() and p.stat().st_size > 50_000_000; print(p.stat().st_size)"
+          python -c "from pathlib import Path; p=Path('dist/ABI_SNP_Analyzer_v1.1.4.exe'); assert p.exists() and p.stat().st_size > 50_000_000; print(p.stat().st_size)"

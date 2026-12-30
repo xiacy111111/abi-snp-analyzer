@@ -72,7 +72,7 @@ Minimum supported versions are listed in `requirements.txt`. The exact build env
 
 ## 4. Bundled Third-Party Libraries (in dist/)
 
-The standalone Windows executable (`dist/ABI_SNP_Analyzer_v1.1.3.exe`) is built
+The standalone Windows executable (`dist/ABI_SNP_Analyzer_v1.1.4.exe`) is built
 with PyInstaller and bundles runtime components from:
 
 - **Tcl/Tk** (BSD-style license) — GUI toolkit

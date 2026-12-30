@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# ABI-SNP Analyzer v1.1.3 - Git upload helper (Git Bash / Linux / macOS)
+# ABI-SNP Analyzer v1.1.4 - Git upload helper (Git Bash / Linux / macOS)
 # Safe by default: init/add/commit only; push requires explicit confirmation.
 cd "$(dirname "$0")" || exit 1
 REPO="https://github.com/xiacy111111/abi-snp-analyzer.git"
 
-echo "=== ABI-SNP Analyzer v1.1.3 Git upload ==="
+echo "=== ABI-SNP Analyzer v1.1.4 Git upload ==="
 command -v git >/dev/null 2>&1 || { echo "[ERROR] git not found"; exit 1; }
 
 if [ ! -d .git ]; then
@@ -17,7 +17,7 @@ echo "[2/4] Staging files (respecting .gitignore)..."
 git add .
 
 echo "[3/4] Creating commit..."
-git commit -m "Release v1.1.3: WC84 truncation fix and reproducible cross-validation" || echo "[NOTE] Nothing to commit."
+git commit -m "Release v1.1.4: corrected Lewontin D-prime normalisation and QC rejected-state propagation" || echo "[NOTE] Nothing to commit."
 
 echo "[4/4] Remote setup..."
 if ! git remote get-url origin >/dev/null 2>&1; then

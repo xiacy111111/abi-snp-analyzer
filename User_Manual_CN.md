@@ -1,4 +1,4 @@
-# ABI-SNP Analyzer v1.1.3 用户操作手册
+# ABI-SNP Analyzer v1.1.4 用户操作手册
 
 ---
 
@@ -57,18 +57,18 @@ ABI-SNP Analyzer 是一款免费、开源的桌面应用程序，用于从 ABI �
 
 ### 3.1 独立可执行文件（推荐）
 
-1. 从 [GitHub Releases](https://github.com/xiacy111111/abi-snp-analyzer/releases) 下载 `ABI_SNP_Analyzer_v1.1.3.exe`。
+1. 从 [GitHub Releases](https://github.com/xiacy111111/abi-snp-analyzer/releases) 下载 `ABI_SNP_Analyzer_v1.1.4.exe`。
 2. 将 `muscle.exe`（以及可选的 `blastn.exe`）放入与 EXE 相同的文件夹。
-3. 双击 `ABI_SNP_Analyzer_v1.1.3.exe` 启动软件。
+3. 双击 `ABI_SNP_Analyzer_v1.1.4.exe` 启动软件。
 
 ### 3.2 从源代码运行
 
 ```bash
 git clone https://github.com/xiacy111111/abi-snp-analyzer.git
-cd abi-snp-analyzer && git checkout v1.1.3
+cd abi-snp-analyzer && git checkout v1.1.4
 python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-python abi_to_snp_analyzer_v1.1.3.py
+python abi_to_snp_analyzer_v1.1.4.py
 ```
 
 ---
@@ -283,7 +283,7 @@ GenAlEx 文件示例（逗号分隔）：
 
 ```
 3,4,2,2,2
-"ABI-SNP Analyzer v1.1.3 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
+"ABI-SNP Analyzer v1.1.4 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
 Sample,Pop,SNP01,,SNP02,,SNP03,
 S01,PopA,1,1,1,2,0,0
 S02,PopA,1,2,0,0,1,1
@@ -377,4 +377,4 @@ A: 每次运行都会生成 `analysis_metadata.json` 文件，记录所有参数
 
 ---
 
-*ABI-SNP Analyzer v1.1.3 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*
+*ABI-SNP Analyzer v1.1.4 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*

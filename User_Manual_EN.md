@@ -1,4 +1,4 @@
-# ABI-SNP Analyzer v1.1.3 — User Manual
+# ABI-SNP Analyzer v1.1.4 — User Manual
 
 ---
 
@@ -64,19 +64,19 @@ reference genome anchoring via BLASTN, and built-in population genetic analysis
 
 ### 3.1 Standalone Executable (Recommended)
 
-1. Download `ABI_SNP_Analyzer_v1.1.3.exe` from
+1. Download `ABI_SNP_Analyzer_v1.1.4.exe` from
    [GitHub Releases](https://github.com/xiacy111111/abi-snp-analyzer/releases).
 2. Place `muscle.exe` (and optionally `blastn.exe`) in the same folder.
-3. Double-click `ABI_SNP_Analyzer_v1.1.3.exe` to launch.
+3. Double-click `ABI_SNP_Analyzer_v1.1.4.exe` to launch.
 
 ### 3.2 Run from Source
 
 ```bash
 git clone https://github.com/xiacy111111/abi-snp-analyzer.git
-cd abi-snp-analyzer && git checkout v1.1.3
+cd abi-snp-analyzer && git checkout v1.1.4
 python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-python abi_to_snp_analyzer_v1.1.3.py
+python abi_to_snp_analyzer_v1.1.4.py
 ```
 
 ---
@@ -337,7 +337,7 @@ GenAlEx example (comma-delimited):
 
 ```
 3,4,2,2,2
-"ABI-SNP Analyzer v1.1.3 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
+"ABI-SNP Analyzer v1.1.4 - SNP genotypes | ALLELE_CODE:1=A,2=T,3=C,4=G",,,PopA,PopB
 Sample,Pop,SNP01,,SNP02,,SNP03,
 S01,PopA,1,1,1,2,0,0
 S02,PopA,1,2,0,0,1,1
@@ -440,4 +440,4 @@ parameters and dependency versions for reproducibility.
 
 ---
 
-*ABI-SNP Analyzer v1.1.3 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*
+*ABI-SNP Analyzer v1.1.4 | MIT License | Copyright (c) 2026 Chengyu Xia, Wenhui Chu, Pengbo Ning*

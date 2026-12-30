@@ -1,14 +1,14 @@
 @echo off
 chcp 65001 >nul
 REM ============================================================
-REM  ABI-SNP Analyzer v1.1.3 - Git upload helper (Windows)
+REM  ABI-SNP Analyzer v1.1.4 - Git upload helper (Windows)
 REM  Safe by default: init/add/commit only; push requires confirm.
 REM ============================================================
 cd /d "%~dp0"
 set REPO=https://github.com/xiacy111111/abi-snp-analyzer.git
 
 echo.
-echo === ABI-SNP Analyzer v1.1.3 Git upload ===
+echo === ABI-SNP Analyzer v1.1.4 Git upload ===
 echo.
 
 git --version >nul 2>&1
@@ -29,7 +29,7 @@ echo [2/4] Staging files (respecting .gitignore)...
 git add .
 
 echo [3/4] Creating commit...
-git commit -m "Release v1.1.3: WC84 truncation fix and reproducible cross-validation"
+git commit -m "Release v1.1.4: corrected Lewontin D-prime normalisation and QC rejected-state propagation"
 if errorlevel 1 (
   echo [NOTE] Nothing to commit or commit failed; check output above.
 )
@@ -58,7 +58,7 @@ if /I "%DO_PUSH%"=="y" (
   if errorlevel 1 (
     echo [ERROR] Push failed. Check credentials/network, then run: git push -u origin main
   ) else (
-    echo Done. Consider: git tag -a v1.1.3 -m "v1.1.3" ^&^& git push origin v1.1.3
+    echo Done. Consider: git tag -a v1.1.4 -m "v1.1.4" ^&^& git push origin v1.1.4
   )
 ) else (
   echo Skipped push. To push later, run: git push -u origin main

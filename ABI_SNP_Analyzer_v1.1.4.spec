@@ -75,7 +75,7 @@ def keep_entry(name):
 
 
 a = Analysis(
-    [str(_base / 'abi_to_snp_analyzer_v1.1.3.py')],
+    [str(_base / 'abi_to_snp_analyzer_v1.1.4.py')],
     pathex=[str(_base)],
     binaries=[],
     datas=[
@@ -116,7 +116,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='ABI_SNP_Analyzer_v1.1.3',
+    name='ABI_SNP_Analyzer_v1.1.4',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
